@@ -283,6 +283,7 @@ void Start::initVulkan() {
 	createGraphicsPipeline();
 	createFramebuffers();
     createVertexBuffer();
+    createIndexBuffer();
 	createCommandPool();
 	createCommandBuffers();
 	createSyncObjects();
