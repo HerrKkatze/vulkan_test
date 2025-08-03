@@ -1,6 +1,8 @@
 #define GLFW_INCLUDE_VULKAN
+#define VMA_IMPLEMENTATION 
 #include "Start.h"
 #include <iostream>
+
 //#include <vulkan/vulkan.h>
 #include <GLFW/glfw3.h>
 #include <vector>
@@ -11,6 +13,7 @@
 #include <thread>
 #include <glm/glm.hpp>
 #include <array>
+#include "include/vk_mem_alloc.h" 
 
 
 
@@ -290,6 +293,7 @@ void Start::initVulkan() {
 	createLogicalDevice();
     std::cout << std::endl << "createLogicalDevice" << std::endl;
 	createSwapChain();
+    //initAllocator();
     std::cout << std::endl << "createSwapChain" << std::endl;
 	createImageViews();
     std::cout << std::endl << "createImageViews" << std::endl;
@@ -1074,4 +1078,12 @@ void Start::createSyncObjects()
     
     vkGetDeviceQueue(device,graphicsQueueFamilyIndex,0,&graphicsQueue);
     vkGetDeviceQueue(device,presentQueueFamilyIndex,0,&presentQueue);
+}
+
+void Start::initAllocator()
+{
+    VmaAllocatorCreateInfo allocatorInfo = {};
+    allocatorInfo.physicalDevice = physicadevise;
+    allocatorInfo.device = device;
+    vmaCreateAllocator(&allocatorInfo, &allocator);
 }

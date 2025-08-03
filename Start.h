@@ -6,6 +6,7 @@
 #include <GLFW/glfw3.h>
 #include <string>
 #include <glm/glm.hpp>
+#include "include/vk_mem_alloc.h" 
 
 
 
@@ -57,11 +58,15 @@ class Start {
         
         VkBuffer indexBuffer;
         VkDeviceMemory indexBufferMemory;
+        
+
+        VmaAllocator allocator;
          
         
 
         //void createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory);
         void initWindow();
+        void initAllocator();
         
     
         void cleanUpSwapChain();
