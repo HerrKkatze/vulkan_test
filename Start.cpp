@@ -587,83 +587,89 @@ void Start::createSurface()
     glfwCreateWindowSurface(instance, window, nullptr , &surface);
 }
 
-void Start::pickPhysicalDevice()
-{
-    uint32_t extensionCount = 0;
-    vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, nullptr);
-    std::vector<VkExtensionProperties> extensions(extensionCount);
-    vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, extensions.data());
-
-    std::cout << "available extensions:\n";
-
-    for (const auto& extension : extensions) {
-        std::cout << '\t' << extension.extensionName << '\n';
-    }
-
-
-    
-    uint32_t deviseCount = 0;
-    
-    vkEnumeratePhysicalDevices(instance,&deviseCount ,nullptr );
-    std::vector<VkPhysicalDevice> devises(deviseCount);
-    vkEnumeratePhysicalDevices(instance,&deviseCount ,devises.data() );
-
-    VkPhysicalDeviceProperties Realdevise;
-
-    
-
-    for (const auto& devise : devises) {
-        
-        vkGetPhysicalDeviceProperties(devise, &Realdevise);
-        std::cout << Realdevise.deviceName << '\n';
-    }
-
-    physicadevise = devises.data()[0];
-}
-
 void Start::createLogicalDevice()
 {
-    uint32_t deviceCount = 0;
-		vkEnumeratePhysicalDevices(instance, &deviceCount, nullptr);
-		std::vector<VkPhysicalDevice> devices(deviceCount);
-		vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data());
+    std::vector<VkDeviceQueueCreateInfo> queueCreateInfos;
+		std::set<uint32_t> uniqueQueueFamilies = {
+			graphicsQueueFamilyIndex,
+			presentQueueFamilyIndex
+		};
+		float queuePriority = 1.0f;
 
-		physicadevise = devices.data()[0];
-
-
-
-
-
-		uint32_t queueFamilyCount = 0;
-		vkGetPhysicalDeviceQueueFamilyProperties(physicadevise, &queueFamilyCount, nullptr);
-
-		std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
-		vkGetPhysicalDeviceQueueFamilyProperties(physicadevise, &queueFamilyCount, queueFamilies.data());
-
-		graphicsQueueFamilyIndex = 0;
-		presentQueueFamilyIndex = 0;
-
-
-
-		for (size_t i = 0; i < queueFamilies.size(); i++)
+		for (const uint32_t queueFamily : uniqueQueueFamilies)
 		{
-			VkQueueFamilyProperties queueFamily = queueFamilies[i];
-
-			VkBool32 presentSupport = false;
-			vkGetPhysicalDeviceSurfaceSupportKHR(physicadevise, i, surface, &presentSupport);
-
-			if (presentSupport) {
-				presentQueueFamilyIndex = i;
-                std:: cout << "presentQueueFamilyIndex" << i;
-			}
-
-			if (queueFamily.queueFlags & VK_QUEUE_GRAPHICS_BIT) {
-				graphicsQueueFamilyIndex = i;
-                std:: cout << "graphicsQueueFamilyIndex" << i;
-				break;
-			}
-
+			VkDeviceQueueCreateInfo queueCreateInfo = {};
+			queueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+			queueCreateInfo.queueCount = 1;
+			queueCreateInfo.queueFamilyIndex = graphicsQueueFamilyIndex;
+			queueCreateInfo.pQueuePriorities = &queuePriority;
+			queueCreateInfos.push_back(queueCreateInfo);
 		}
+
+
+		VkPhysicalDeviceFeatures deviceFeautres = {};
+		VkDeviceCreateInfo deviceCreateInfo = {};
+		deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+
+		const std::vector<const char*> deviceExtensions = {
+			VK_KHR_SWAPCHAIN_EXTENSION_NAME
+		};
+
+		deviceCreateInfo.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
+		deviceCreateInfo.ppEnabledExtensionNames = deviceExtensions.data();
+		deviceCreateInfo.pEnabledFeatures = &deviceFeautres;
+
+		deviceCreateInfo.queueCreateInfoCount = static_cast<uint32_t>(queueCreateInfos.size());
+		deviceCreateInfo.pQueueCreateInfos = queueCreateInfos.data();
+
+		vkCreateDevice(physicadevise, &deviceCreateInfo, nullptr, &device);
+		vkGetDeviceQueue(device, graphicsQueueFamilyIndex, 0, &graphicsQueue);
+		vkGetDeviceQueue(device, presentQueueFamilyIndex, 0, &presentQueue);
+}
+
+void Start::pickPhysicalDevice()
+{
+    uint32_t deviceCount = 0;
+	vkEnumeratePhysicalDevices(instance, &deviceCount, nullptr);
+	std::vector<VkPhysicalDevice> devices(deviceCount);
+	vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data());
+
+	physicadevise = devices.data()[0];
+
+
+
+
+
+	uint32_t queueFamilyCount = 0;
+	vkGetPhysicalDeviceQueueFamilyProperties(physicadevise, &queueFamilyCount, nullptr);
+
+	std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
+	vkGetPhysicalDeviceQueueFamilyProperties(physicadevise, &queueFamilyCount, queueFamilies.data());
+
+	graphicsQueueFamilyIndex = 0;
+	presentQueueFamilyIndex = 0;
+
+
+
+	for (size_t i = 0; i < queueFamilies.size(); i++)
+	{
+		VkQueueFamilyProperties queueFamily = queueFamilies[i];
+
+		VkBool32 presentSupport = false;
+		vkGetPhysicalDeviceSurfaceSupportKHR(physicadevise, i, surface, &presentSupport);
+
+		if (presentSupport) {
+			presentQueueFamilyIndex = i;
+            std:: cout << "presentQueueFamilyIndex" << i;
+		}
+
+		if (queueFamily.queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+			graphicsQueueFamilyIndex = i;
+            std:: cout << "graphicsQueueFamilyIndex" << i;
+			break;
+		}
+
+	}
 
 }
 
@@ -701,17 +707,6 @@ void Start::createSwapChain()
         }
     }
 
-    
-
-    
-    
-
-    
-   
-
-    
-
-    
     
     VkSwapchainCreateInfoKHR SwapChainCreateInfo{};
 
