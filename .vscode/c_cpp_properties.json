@@ -1,0 +1,16 @@
+{
+  "configurations": [
+    {
+      "name": "Linux",
+      "includePath": [
+        "${workspaceFolder}/**",
+        "./include",
+        "./include/GLFW",
+        "${env:VULKAN_SDK}/Include"           // путь до glfw3.h
+      ],
+      "defines": []
+      
+    }
+  ],
+  "version": 4
+}

@@ -1,0 +1,99 @@
+#ifndef START_CLASS_H
+#define START_CLASS_H
+
+#include <vector>
+#include <vulkan/vulkan.h>
+#include <GLFW/glfw3.h>
+#include <string>
+#include <glm/glm.hpp>
+
+
+
+
+class Start {
+    public:
+        bool framebufferResized = false;
+        int WIDTH = 800;
+        int HEIGHT = 600;
+        Start();        // Конструктор
+        void run();     // Запускает игру
+
+    private:
+        
+        GLFWwindow* window;
+        VkSurfaceKHR surface;
+        VkDebugUtilsMessengerEXT debugMessenger;
+        VkInstance instance;
+        VkDevice device;
+        std::vector<VkImageView> swapChainImagesViews;
+        VkPipelineLayout pipelineLayout;
+        VkPipeline graphicsPipeline;
+        VkRenderPass renderPass;
+        std::vector<VkFramebuffer> swapChainFramebuffers;
+        VkCommandPool commandPool;
+        VkPhysicalDevice physicadevise;
+        VkCommandBufferBeginInfo beginInfo{};
+        VkSwapchainKHR SwapChain;
+        VkExtent2D swapChainExtent;
+        
+        
+        std::vector<VkCommandBuffer> commandBuffers{};
+        const int max_potok = 2;
+        std::vector<VkSemaphore> imageAvailableSemaphore{};
+        std::vector<VkSemaphore> renderFinishedSemaphore{};
+        std::vector<VkFence> inFlightFence{};
+        VkQueue graphicsQueue;
+        VkQueue presentQueue;
+        std::vector<VkSurfaceFormatKHR> swapChainFormats{};
+        //VkSurfaceKHR surface;
+        std::vector<uint32_t> graphicsPotokIndex ;
+        std::vector<uint32_t> BrawPotokIndex ;
+        uint32_t SwapChainImageC;
+        VkFormat swapChainImageFormat;
+        std::vector<VkImage> SwapChainImages;
+        VkBuffer vertexBuffer;
+        VkMemoryRequirements memRequirements;
+        VkDeviceMemory vertexBufferMemory;
+        
+        VkBuffer indexBuffer;
+        VkDeviceMemory indexBufferMemory;
+         
+        
+
+        //void createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory);
+        void initWindow();
+        
+    
+        void cleanUpSwapChain();
+        
+        
+        void createInstance();
+        void createSurface();
+        void pickPhysicalDevice();
+        void createLogicalDevice();
+        void createSwapChain();
+        void createRenderPass();
+        void createImageViews();
+        void createGraphicsPipeline();
+        void createFramebuffers();
+        void recreasteSwapChain();
+        void createCommandPool();
+        void createCommandBuffers();
+        void createSyncObjects();
+        std::vector<char> LoadShaders(const std::string& path);
+        void initVulkan();
+        void mainLoop();
+        void draws_screeen(uint32_t f);
+        void cleanup();
+        void recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex);
+        void createBuffer (VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory);
+        void createVertexBuffer();
+        void copyBuffer();
+        
+
+        
+
+        
+};
+
+#endif // START_CLASS_H
