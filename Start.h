@@ -46,8 +46,8 @@ class Start {
         VkQueue presentQueue;
         std::vector<VkSurfaceFormatKHR> swapChainFormats{};
         //VkSurfaceKHR surface;
-        std::vector<uint32_t> graphicsPotokIndex ;
-        std::vector<uint32_t> BrawPotokIndex ;
+        uint32_t graphicsQueueFamilyIndex  ;
+        uint32_t presentQueueFamilyIndex  ;
         uint32_t SwapChainImageC;
         VkFormat swapChainImageFormat;
         std::vector<VkImage> SwapChainImages;

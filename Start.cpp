@@ -119,7 +119,7 @@ void Start::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageInd
     scissor.offset = {0, 0};
     scissor.extent = swapChainExtent;
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
-    vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+    
 
     VkBuffer vertexBuffers[] = {vertexBuffer};
     VkDeviceSize offsets[] = {0};
@@ -139,6 +139,7 @@ void Start::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageInd
 
 void Start::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size)
 {
+    
     VkCommandBufferAllocateInfo allocInfo{};
     allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
@@ -147,6 +148,8 @@ void Start::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size
 
     VkCommandBuffer commandBufferas;
     vkAllocateCommandBuffers(device, &allocInfo, &commandBufferas);
+
+
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -154,8 +157,8 @@ void Start::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size
     vkBeginCommandBuffer(commandBufferas, &beginInfo);
 
     VkBufferCopy copyRegion{};
-    copyRegion.srcOffset = 0; // Optional
-    copyRegion.dstOffset = 0; // Optional
+    //copyRegion.srcOffset = 0; // Optional
+    //copyRegion.dstOffset = 0; // Optional
     copyRegion.size = size;
     vkCmdCopyBuffer(commandBufferas, srcBuffer, dstBuffer, 1, &copyRegion);
     
@@ -167,9 +170,15 @@ void Start::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &commandBufferas;
 
-    vkQueueSubmit(graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
-    vkQueueWaitIdle(graphicsQueue);
+    if (graphicsQueue == VK_NULL_HANDLE) {
+        throw std::runtime_error("Graphics queue not initialized!");
+    }
 
+
+    VkResult result = vkQueueSubmit(graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
+    
+    vkQueueWaitIdle(graphicsQueue);
+    
     vkFreeCommandBuffers(device, commandPool, 1, &commandBufferas);
 }
 
@@ -273,20 +282,33 @@ void Start::initWindow() {
 
 void Start::initVulkan() {
     createInstance();
+    std::cout << std::endl << "createInstance" << std::endl;
 	createSurface();
-    
+    std::cout << std::endl << "createSurface" << std::endl;
 	pickPhysicalDevice();
+    std::cout << std::endl << "pickPhysicalDevice" << std::endl;
 	createLogicalDevice();
+    std::cout << std::endl << "createLogicalDevice" << std::endl;
 	createSwapChain();
+    std::cout << std::endl << "createSwapChain" << std::endl;
 	createImageViews();
+    std::cout << std::endl << "createImageViews" << std::endl;
 	createRenderPass();
+    std::cout << std::endl << "createRenderPass" << std::endl;
 	createGraphicsPipeline();
+    std::cout << std::endl << "createGraphicsPipeline" << std::endl;
 	createFramebuffers();
+    std::cout << std::endl << "createFramebuffers" << std::endl;
+    createCommandPool();
+    std::cout << std::endl << "createCommandPool" << std::endl;
     createVertexBuffer();
+    std::cout << std::endl << "createVertexBuffer" << std::endl;
     createIndexBuffer();
-	createCommandPool();
+    std::cout << std::endl << "createIndexBuffer" << std::endl;
 	createCommandBuffers();
+    std::cout << std::endl << "createCommandBuffers" << std::endl;
 	createSyncObjects();
+    std::cout << std::endl << "createSyncObjects" << std::endl;
 }
 
 
@@ -542,16 +564,22 @@ void Start::createVertexBuffer()
     createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingBuffer, stagingBufferMemory);
     
     void* data;
-    vkMapMemory(device, stagingBufferMemory, 0, bufferSize, 0, &data);
+    VkResult result = vkMapMemory(device, stagingBufferMemory, 0, bufferSize, 0, &data);
+    if (result != VK_SUCCESS) {
+        throw std::runtime_error("Failed to map memory!");
+    }
+    
     memcpy(data, vertices.data(), (size_t) bufferSize);
+    
     vkUnmapMemory(device, stagingBufferMemory);
-
-    createBuffer(bufferSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, vertexBuffer, vertexBufferMemory);
+    
+    createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, vertexBuffer, vertexBufferMemory);
     
     copyBuffer(stagingBuffer, vertexBuffer, bufferSize);
-
+    
     vkDestroyBuffer(device, stagingBuffer, nullptr);
     vkFreeMemory(device, stagingBufferMemory, nullptr);
+    
 }
 
 void Start::createSurface()
@@ -595,135 +623,67 @@ void Start::pickPhysicalDevice()
 
 void Start::createLogicalDevice()
 {
-    // unit32_t potok 1
-    // unit32_t potok 2
+    uint32_t deviceCount = 0;
+		vkEnumeratePhysicalDevices(instance, &deviceCount, nullptr);
+		std::vector<VkPhysicalDevice> devices(deviceCount);
+		vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data());
 
-    uint32_t familyPropertieshow = 0;
-
-    vkGetPhysicalDeviceQueueFamilyProperties(physicadevise, &familyPropertieshow, nullptr);
-
-    std::vector<VkQueueFamilyProperties>queueFamilyProperties(familyPropertieshow);
-    vkGetPhysicalDeviceQueueFamilyProperties(physicadevise, &familyPropertieshow, queueFamilyProperties.data());
-
-    
-    int rol = 0;
-    for(VkQueueFamilyProperties fghh : queueFamilyProperties ){
-
-        if (fghh.queueFlags & VK_QUEUE_GRAPHICS_BIT)
-        {
-            graphicsPotokIndex.push_back (rol);
-            
-        }
-        VkBool32 sizeSuportSutfase = false;
-        vkGetPhysicalDeviceSurfaceSupportKHR(physicadevise, rol , surface,&sizeSuportSutfase);
-
-        if (sizeSuportSutfase)
-        {
-            BrawPotokIndex.push_back (rol);
-            
-        }
-        
-        
-        //std::cout <<  fghh.timestampValidBits << "\n";
-        //std::cout <<  fghh.queueCount << "\n";
-        //std::cout <<  fghh.queueFlags << "\n";
-        rol++;
-        
-    }
-
-    std::vector<uint32_t> allWorkPotok = {};
-
-    allWorkPotok.insert(allWorkPotok.end(), graphicsPotokIndex.begin(),graphicsPotokIndex.end());
-    allWorkPotok.insert(allWorkPotok.end(),BrawPotokIndex.begin(),BrawPotokIndex.end());
-    allWorkPotok.erase(std::unique(allWorkPotok.begin(), allWorkPotok.end()), allWorkPotok.end()); 
-
-
-    
-
-    VkPhysicalDeviceFeatures vkFeatures = {};
-
-    std::vector<VkDeviceQueueCreateInfo> deviceQueueCreateInfos ;
-    VkDeviceQueueCreateInfo deviceQueueCreateInfo = {};
-
-    const float priority =  1.0f;
-
-    
-
-    for (const auto i : allWorkPotok){
-        std::cout << i ;
-    }
-    if (allWorkPotok.size() <= 0) {
-        std::cerr <<"Failed to find a queue family that supports VK_QUEUE_GRAPHICS_BIT or surface presentation.";
-    }
-
-    for (const uint32_t i : allWorkPotok)
-    {
-        
-        deviceQueueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-        deviceQueueCreateInfo.queueCount = 1; //graphicsPotokIndex.size()
-        deviceQueueCreateInfo.queueFamilyIndex = i;
-        deviceQueueCreateInfo.pQueuePriorities = &priority ;
-
-        deviceQueueCreateInfos.push_back(deviceQueueCreateInfo);
-        deviceQueueCreateInfo = {};
-    }
-    
-    
-
-    
-
-
-    VkDeviceCreateInfo deviceCreateInfo = {};
-
-    deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-
-    const std::vector<const char*> enabledExtensionNames = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-    
-    deviceCreateInfo.enabledExtensionCount = static_cast<uint32_t> (enabledExtensionNames.size());
-
-    deviceCreateInfo.ppEnabledExtensionNames = enabledExtensionNames.data();
-    deviceCreateInfo.pEnabledFeatures = &vkFeatures;
-
-    deviceCreateInfo.queueCreateInfoCount=static_cast<uint32_t>( deviceQueueCreateInfos.size());
-    deviceCreateInfo.pQueueCreateInfos = deviceQueueCreateInfos.data();
-
-
-    
-    vkCreateDevice(physicadevise,&deviceCreateInfo,nullptr,&device);
+		physicadevise = devices.data()[0];
 
 
 
 
 
+		uint32_t queueFamilyCount = 0;
+		vkGetPhysicalDeviceQueueFamilyProperties(physicadevise, &queueFamilyCount, nullptr);
 
-    
-    
+		std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
+		vkGetPhysicalDeviceQueueFamilyProperties(physicadevise, &queueFamilyCount, queueFamilies.data());
 
-    
+		graphicsQueueFamilyIndex = 0;
+		presentQueueFamilyIndex = 0;
 
-    
 
-    
 
+		for (size_t i = 0; i < queueFamilies.size(); i++)
+		{
+			VkQueueFamilyProperties queueFamily = queueFamilies[i];
+
+			VkBool32 presentSupport = false;
+			vkGetPhysicalDeviceSurfaceSupportKHR(physicadevise, i, surface, &presentSupport);
+
+			if (presentSupport) {
+				presentQueueFamilyIndex = i;
+                std:: cout << "presentQueueFamilyIndex" << i;
+			}
+
+			if (queueFamily.queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+				graphicsQueueFamilyIndex = i;
+                std:: cout << "graphicsQueueFamilyIndex" << i;
+				break;
+			}
+
+		}
+
+}
+
+void Start::createSwapChain()
+{
 
     uint32_t formatCounter;
     vkGetPhysicalDeviceSurfaceFormatsKHR(physicadevise,surface,&formatCounter,nullptr);
     swapChainFormats.resize(formatCounter);
     vkGetPhysicalDeviceSurfaceFormatsKHR(physicadevise,surface,&formatCounter,swapChainFormats.data());
-}
-
-void Start::createSwapChain()
-{
+    
     uint32_t ppresentModeCount;
     vkGetPhysicalDeviceSurfacePresentModesKHR(physicadevise,surface,&ppresentModeCount,nullptr);
     std::vector<VkPresentModeKHR> presentModes(ppresentModeCount);
     vkGetPhysicalDeviceSurfacePresentModesKHR(physicadevise,surface,&ppresentModeCount,presentModes.data());
-    
+
     VkSurfaceCapabilitiesKHR psurfaceCapabilities;
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicadevise,surface,&psurfaceCapabilities);
     VkExtent2D extend = psurfaceCapabilities.currentExtent;
     uint32_t imageCount = psurfaceCapabilities.minImageCount + 1;
-    
 
     VkSurfaceFormatKHR Sformat = swapChainFormats.data()[0];
     for(VkSurfaceFormatKHR j :swapChainFormats ){
@@ -732,9 +692,8 @@ void Start::createSwapChain()
             break;
         }
     }
-
-
-    VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+    
+    VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;
     for(VkPresentModeKHR j :presentModes ){
         if (j == VK_PRESENT_MODE_MAILBOX_KHR){
             presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
@@ -742,6 +701,18 @@ void Start::createSwapChain()
         }
     }
 
+    
+
+    
+    
+
+    
+   
+
+    
+
+    
+    
     VkSwapchainCreateInfoKHR SwapChainCreateInfo{};
 
     SwapChainCreateInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
@@ -752,21 +723,22 @@ void Start::createSwapChain()
     SwapChainCreateInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     SwapChainCreateInfo.imageArrayLayers = 1;
 
-    std::vector<uint32_t> queueFamilyIndex;
-    queueFamilyIndex.insert(queueFamilyIndex.end(), graphicsPotokIndex.begin(), graphicsPotokIndex.end());
-    queueFamilyIndex.insert(queueFamilyIndex.end(), BrawPotokIndex.begin(), BrawPotokIndex.end());
+    
 
-    if (graphicsPotokIndex[0] != BrawPotokIndex[0]){
+    uint32_t queueFamilyIndex[] = { graphicsQueueFamilyIndex, presentQueueFamilyIndex };
+    std::cout << "graphicsQueueFamilyIndex " << graphicsQueueFamilyIndex << "presentQueueFamilyIndex" << presentQueueFamilyIndex;
+
+    if (graphicsQueueFamilyIndex != presentQueueFamilyIndex){
         SwapChainCreateInfo.imageSharingMode = VK_SHARING_MODE_CONCURRENT ;
-        SwapChainCreateInfo.queueFamilyIndexCount = queueFamilyIndex.size();
-        SwapChainCreateInfo.pQueueFamilyIndices = queueFamilyIndex.data();
+        SwapChainCreateInfo.queueFamilyIndexCount = 2;
+        SwapChainCreateInfo.pQueueFamilyIndices = queueFamilyIndex;
 
     } else{
         SwapChainCreateInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE ;
         //SwapChainCreateInfo.queueFamilyIndexCount = queueFamilyIndex.size();
         //SwapChainCreateInfo.pQueueFamilyIndices = queueFamilyIndex.data();
     }
-
+    
     SwapChainCreateInfo.presentMode = presentMode;
     SwapChainCreateInfo.imageExtent = extend;
     SwapChainCreateInfo.minImageCount = imageCount;
@@ -788,6 +760,7 @@ void Start::createSwapChain()
 
     swapChainImageFormat = Sformat.format ;
     swapChainExtent = extend;
+    
 }
 
 void Start::createRenderPass()
@@ -1060,7 +1033,7 @@ void Start::createCommandPool()
     VkCommandPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    poolInfo.queueFamilyIndex = graphicsPotokIndex[0];
+    poolInfo.queueFamilyIndex = graphicsQueueFamilyIndex;
 
 
     if (vkCreateCommandPool(device, &poolInfo, nullptr, &commandPool) != VK_SUCCESS) {
@@ -1104,6 +1077,6 @@ void Start::createSyncObjects()
         }
     }
     
-    vkGetDeviceQueue(device,graphicsPotokIndex[0],0,&graphicsQueue);
-    vkGetDeviceQueue(device,BrawPotokIndex[0],0,&presentQueue);
+    vkGetDeviceQueue(device,graphicsQueueFamilyIndex,0,&graphicsQueue);
+    vkGetDeviceQueue(device,presentQueueFamilyIndex,0,&presentQueue);
 }
