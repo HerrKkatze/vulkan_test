@@ -139,6 +139,31 @@ void Start::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageInd
     }
 }
 
+void Start::copyToBufferVMA(VmaAllocation allocation, const void* data, size_t size) {
+    void* mappedData;
+    vmaMapMemory(allocator, allocation, &mappedData);
+    memcpy(mappedData, data, size);
+    vmaUnmapMemory(allocator, allocation);
+}
+
+void Start::createBufferVMA(VkDeviceSize size, VkBufferUsageFlags usage, 
+                    VmaMemoryUsage memoryUsage, VkBuffer& buffer, 
+                    VmaAllocation& allocation) 
+{
+    VkBufferCreateInfo bufferInfo = {};
+    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bufferInfo.size = size;
+    bufferInfo.usage = usage;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo allocInfo = {};
+    allocInfo.usage = memoryUsage;
+
+    if (vmaCreateBuffer(allocator, &bufferInfo, &allocInfo, &buffer, &allocation, nullptr) != VK_SUCCESS) {
+        throw std::runtime_error("Failed to create buffer with VMA!");
+    }
+}
+
 
 void Start::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size)
 {
@@ -190,20 +215,24 @@ void Start::createIndexBuffer()
     VkDeviceSize bufferSize = sizeof(indices[0]) * indices.size();
 
     VkBuffer stagingBuffer;
-    VkDeviceMemory stagingBufferMemory;
-    createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingBuffer, stagingBufferMemory);
+    VmaAllocation stagingAllocation;
 
-    void* data;
-    vkMapMemory(device, stagingBufferMemory, 0, bufferSize, 0, &data);
-    memcpy(data, indices.data(), (size_t) bufferSize);
-    vkUnmapMemory(device, stagingBufferMemory);
+    createBufferVMA(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VMA_MEMORY_USAGE_CPU_ONLY, stagingBuffer, stagingAllocation);
 
-    createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, indexBuffer, indexBufferMemory);
+    copyToBufferVMA(stagingAllocation, indices.data(), bufferSize);
 
+    createBufferVMA(bufferSize,
+        VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+        VMA_MEMORY_USAGE_GPU_ONLY, indexBuffer, indexBufferAllocation);
+
+    
     copyBuffer(stagingBuffer, indexBuffer, bufferSize);
 
-    vkDestroyBuffer(device, stagingBuffer, nullptr);
-    vkFreeMemory(device, stagingBufferMemory, nullptr);
+    
+    vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
+
+    
 }
 
 VkShaderModule CreateShaderModule(std::vector<char> datas,VkDevice device){
@@ -292,8 +321,9 @@ void Start::initVulkan() {
     std::cout << std::endl << "pickPhysicalDevice" << std::endl;
 	createLogicalDevice();
     std::cout << std::endl << "createLogicalDevice" << std::endl;
+    
 	createSwapChain();
-    //initAllocator();
+    initAllocator();
     std::cout << std::endl << "createSwapChain" << std::endl;
 	createImageViews();
     std::cout << std::endl << "createImageViews" << std::endl;
@@ -422,14 +452,18 @@ void Start::cleanup() {
     vkDeviceWaitIdle(device);
     cleanUpSwapChain();
 
-    vkDestroyBuffer(device, indexBuffer, nullptr);
-    vkFreeMemory(device, indexBufferMemory, nullptr);
+    if(indexBuffer != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator, indexBuffer, indexBufferAllocation);
+        indexBuffer = VK_NULL_HANDLE;
+        indexBufferAllocation = VK_NULL_HANDLE;
+    }
     
 
-    vkDestroyBuffer(device, vertexBuffer, nullptr);
-
-    
-    vkFreeMemory(device, vertexBufferMemory, nullptr);
+    if(vertexBuffer != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator, vertexBuffer, vertexBufferAllocation);
+        vertexBuffer = VK_NULL_HANDLE;
+        vertexBufferAllocation = VK_NULL_HANDLE;
+    }
 
     for (size_t i = 0; i < max_potok ; i++) {
         vkDestroySemaphore(device, renderFinishedSemaphore[i], nullptr);
@@ -454,6 +488,11 @@ void Start::cleanup() {
     glfwDestroyWindow(window);
 
     glfwTerminate();
+
+    if(allocator != VK_NULL_HANDLE) {
+        vmaDestroyAllocator(allocator);
+        allocator = VK_NULL_HANDLE;
+    }
     
 
     std::cout << "delete all";
@@ -496,6 +535,7 @@ void Start::createInstance()
 
 void Start::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer &buffer, VkDeviceMemory &bufferMemory)
 {
+    //старый метод
     VkBufferCreateInfo bufferInfo{};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bufferInfo.size = size;
@@ -564,25 +604,21 @@ void Start::createVertexBuffer()
     VkDeviceSize bufferSize = sizeof(vertices[0]) * vertices.size();
     
     VkBuffer stagingBuffer;
-    VkDeviceMemory stagingBufferMemory;
-    createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingBuffer, stagingBufferMemory);
+    VmaAllocation  stagingAllocation;
+    //createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingBuffer, stagingBufferMemory);
     
-    void* data;
-    VkResult result = vkMapMemory(device, stagingBufferMemory, 0, bufferSize, 0, &data);
-    if (result != VK_SUCCESS) {
-        throw std::runtime_error("Failed to map memory!");
-    }
-    
-    memcpy(data, vertices.data(), (size_t) bufferSize);
-    
-    vkUnmapMemory(device, stagingBufferMemory);
-    
-    createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, vertexBuffer, vertexBufferMemory);
+    createBufferVMA(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 
+                   VMA_MEMORY_USAGE_CPU_ONLY, stagingBuffer, stagingAllocation);
+
+    copyToBufferVMA(stagingAllocation, vertices.data(), bufferSize);
+
+    createBufferVMA(bufferSize, 
+                   VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                   VMA_MEMORY_USAGE_GPU_ONLY, vertexBuffer, vertexBufferAllocation);
     
     copyBuffer(stagingBuffer, vertexBuffer, bufferSize);
-    
-    vkDestroyBuffer(device, stagingBuffer, nullptr);
-    vkFreeMemory(device, stagingBufferMemory, nullptr);
+
+    vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
     
 }
 
@@ -1085,5 +1121,9 @@ void Start::initAllocator()
     VmaAllocatorCreateInfo allocatorInfo = {};
     allocatorInfo.physicalDevice = physicadevise;
     allocatorInfo.device = device;
+    allocatorInfo.instance = instance; 
     vmaCreateAllocator(&allocatorInfo, &allocator);
+    if (vmaCreateAllocator(&allocatorInfo, &allocator) != VK_SUCCESS) {
+        throw std::runtime_error("Failed to create VMA allocator!");
+    }
 }

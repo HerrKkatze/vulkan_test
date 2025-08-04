@@ -61,6 +61,10 @@ class Start {
         
 
         VmaAllocator allocator;
+        VmaAllocation vertexBufferAllocation;
+        VmaAllocation indexBufferAllocation;
+
+
          
         
 
@@ -95,6 +99,10 @@ class Start {
         void createVertexBuffer();
         void copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size);
         void createIndexBuffer();
+        void copyToBufferVMA(VmaAllocation allocation, const void* data, size_t size);
+        void createBufferVMA(VkDeviceSize size, VkBufferUsageFlags usage, 
+                    VmaMemoryUsage memoryUsage, VkBuffer& buffer, 
+                    VmaAllocation& allocation) ;
         
 
         
