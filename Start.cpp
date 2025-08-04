@@ -451,6 +451,7 @@ void Start::cleanup() {
     std::cout << "delete";
     vkDeviceWaitIdle(device);
     cleanUpSwapChain();
+    
 
     if(indexBuffer != VK_NULL_HANDLE) {
         vmaDestroyBuffer(allocator, indexBuffer, indexBufferAllocation);
@@ -464,15 +465,21 @@ void Start::cleanup() {
         vertexBuffer = VK_NULL_HANDLE;
         vertexBufferAllocation = VK_NULL_HANDLE;
     }
+    
+
+    if(allocator != VK_NULL_HANDLE) {
+        vmaDestroyAllocator(allocator);
+        allocator = VK_NULL_HANDLE;
+    }
 
     for (size_t i = 0; i < max_potok ; i++) {
         vkDestroySemaphore(device, renderFinishedSemaphore[i], nullptr);
         vkDestroySemaphore(device, imageAvailableSemaphore[i], nullptr);
         vkDestroyFence(device, inFlightFence[i], nullptr);
     }
-
+    
     vkDestroyCommandPool(device, commandPool, nullptr);
-
+    
     vkDestroyPipeline(device, graphicsPipeline, nullptr);
 
     vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
@@ -486,13 +493,15 @@ void Start::cleanup() {
     vkDestroyInstance(instance, nullptr);
 
     glfwDestroyWindow(window);
+    
+
+    
+    
 
     glfwTerminate();
+    
 
-    if(allocator != VK_NULL_HANDLE) {
-        vmaDestroyAllocator(allocator);
-        allocator = VK_NULL_HANDLE;
-    }
+    
     
 
     std::cout << "delete all";
