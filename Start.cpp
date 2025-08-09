@@ -285,7 +285,7 @@ void Start::initWindow() {
     if (!glfwInit()) {
         std::cerr <<"Failed to initialize GLFW!";
     }
-    glfwInit();
+    
 
     const GLFWvidmode * mode = glfwGetVideoMode(glfwGetPrimaryMonitor());
 
@@ -535,7 +535,7 @@ void Start::createInstance()
     createInfo.ppEnabledExtensionNames = glfwExtensions;
     createInfo.enabledLayerCount = 0;
     VkResult result = vkCreateInstance(&createInfo, nullptr, &instance);
-    if (vkCreateInstance(&createInfo, nullptr, &instance) != VK_SUCCESS) {
+    if (result != VK_SUCCESS) {
         std::cerr << "failed to create instance!";
     }
 }
@@ -650,7 +650,7 @@ void Start::createLogicalDevice()
 			VkDeviceQueueCreateInfo queueCreateInfo = {};
 			queueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
 			queueCreateInfo.queueCount = 1;
-			queueCreateInfo.queueFamilyIndex = graphicsQueueFamilyIndex;
+			queueCreateInfo.queueFamilyIndex = queueFamily;
 			queueCreateInfo.pQueuePriorities = &queuePriority;
 			queueCreateInfos.push_back(queueCreateInfo);
 		}
@@ -1131,7 +1131,6 @@ void Start::initAllocator()
     allocatorInfo.physicalDevice = physicadevise;
     allocatorInfo.device = device;
     allocatorInfo.instance = instance; 
-    vmaCreateAllocator(&allocatorInfo, &allocator);
     if (vmaCreateAllocator(&allocatorInfo, &allocator) != VK_SUCCESS) {
         throw std::runtime_error("Failed to create VMA allocator!");
     }
