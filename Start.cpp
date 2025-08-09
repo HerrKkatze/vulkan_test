@@ -14,6 +14,9 @@
 #include <glm/glm.hpp>
 #include <array>
 #include "include/vk_mem_alloc.h" 
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <chrono>
 
 
 
@@ -235,6 +238,28 @@ void Start::createIndexBuffer()
     
 }
 
+void Start::createUniformBuffers()
+{
+    VkDeviceSize bufferSize = sizeof(UniformBufferObject);
+
+    uniformBuffers.resize(max_potok);
+    uniformBuffersMemory.resize(max_potok);
+    uniformBuffersMapped.resize(max_potok);
+
+    for (size_t i = 0; i < max_potok; i++) {
+        
+        createBufferVMA(bufferSize, 
+                        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, 
+                        VMA_MEMORY_USAGE_CPU_TO_GPU, 
+                        uniformBuffers[i], 
+                        uniformBuffersMemory[i]);
+        
+        void* mappedData;
+        vmaMapMemory(allocator, uniformBuffersMemory[i], &mappedData);
+        uniformBuffersMapped[i] = mappedData;
+    }
+}
+
 VkShaderModule CreateShaderModule(std::vector<char> datas,VkDevice device){
     VkShaderModuleCreateInfo ShaderModuleCreateInfo{};
     ShaderModuleCreateInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -341,6 +366,8 @@ void Start::initVulkan() {
     std::cout << std::endl << "createVertexBuffer" << std::endl;
     createIndexBuffer();
     std::cout << std::endl << "createIndexBuffer" << std::endl;
+    createUniformBuffers();
+    std::cout << std::endl << "createUniformBuffers" << std::endl;
 	createCommandBuffers();
     std::cout << std::endl << "createCommandBuffers" << std::endl;
 	createSyncObjects();
@@ -400,6 +427,9 @@ void Start::draws_screeen(uint32_t curent_frame)
         recreasteSwapChain();
         return;
     }
+
+    updateUniformBuffer(curent_frame);
+
     vkResetFences(device, 1 ,&inFlightFence[curent_frame]);
         
 
@@ -454,6 +484,23 @@ void Start::cleanup() {
     vkDeviceWaitIdle(device);
     cleanUpSwapChain();
 
+    vkDestroyPipeline(device, graphicsPipeline, nullptr);
+
+    vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+
+    vkDestroyRenderPass(device, renderPass, nullptr);
+
+    for (size_t i = 0; i < max_potok; i++) {
+    if (uniformBuffersMapped[i]) {
+        vmaUnmapMemory(allocator, uniformBuffersMemory[i]);
+        uniformBuffersMapped[i] = nullptr;
+        }
+        vmaDestroyBuffer(allocator, uniformBuffers[i], uniformBuffersMemory[i]);
+    }
+    uniformBuffers.clear();
+    uniformBuffersMemory.clear();
+    uniformBuffersMapped.clear();
+
     vkDestroyDescriptorSetLayout(device, descriptorSetLayout, nullptr);
     
 
@@ -483,24 +530,14 @@ void Start::cleanup() {
     }
     
     vkDestroyCommandPool(device, commandPool, nullptr);
-    
-    vkDestroyPipeline(device, graphicsPipeline, nullptr);
-
-    vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
-
-    vkDestroyRenderPass(device, renderPass, nullptr);
-
-    vkDestroySurfaceKHR(instance, surface, nullptr);
 
     vkDestroyDevice(device, nullptr);
+
+    vkDestroySurfaceKHR(instance, surface, nullptr);
 
     vkDestroyInstance(instance, nullptr);
 
     glfwDestroyWindow(window);
-    
-
-    
-    
 
     glfwTerminate();
     
@@ -1160,4 +1197,20 @@ void Start::createDescriptorSetLayout()
     }
 
     
+}
+
+void Start::updateUniformBuffer(uint32_t curent_frame)
+{
+    static auto startTime = std::chrono::high_resolution_clock::now();
+
+    auto currentTime = std::chrono::high_resolution_clock::now();
+    float time = std::chrono::duration<float, std::chrono::seconds::period>(currentTime - startTime).count();
+
+    UniformBufferObject ubo{};
+    ubo.model = glm::rotate(glm::mat4(1.0f), time * glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    ubo.view = glm::lookAt(glm::vec3(2.0f, 2.0f, 2.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    ubo.proj = glm::perspective(glm::radians(45.0f), swapChainExtent.width / (float) swapChainExtent.height, 0.1f, 10.0f);
+    ubo.proj[1][1] *= -1;
+
+    memcpy(uniformBuffersMapped[curent_frame], &ubo, sizeof(ubo));
 }

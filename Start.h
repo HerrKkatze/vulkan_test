@@ -58,11 +58,24 @@ class Start {
         
         VkBuffer indexBuffer;
         VkDeviceMemory indexBufferMemory;
+
+        std::vector<VkBuffer> uniformBuffers;
+        std::vector<VmaAllocation> uniformBuffersMemory;
+        std::vector<void*> uniformBuffersMapped;
+        
+        VkDescriptorSetLayout descriptorSetLayout;
+        
         
 
         VmaAllocator allocator;
         VmaAllocation vertexBufferAllocation;
         VmaAllocation indexBufferAllocation;
+
+        struct UniformBufferObject {
+            glm::mat4 model;
+            glm::mat4 view;
+            glm::mat4 proj;
+        };
 
 
          
@@ -83,8 +96,10 @@ class Start {
         void createSwapChain();
         void createRenderPass();
         void createImageViews();
+        void createDescriptorSetLayout();
         void createGraphicsPipeline();
         void createFramebuffers();
+        void updateUniformBuffer(uint32_t curent_frame);
         void recreasteSwapChain();
         void createCommandPool();
         void createCommandBuffers();
@@ -99,6 +114,7 @@ class Start {
         void createVertexBuffer();
         void copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size);
         void createIndexBuffer();
+        void createUniformBuffers();
         void copyToBufferVMA(VmaAllocation allocation, const void* data, size_t size);
         void createBufferVMA(VkDeviceSize size, VkBufferUsageFlags usage, 
                     VmaMemoryUsage memoryUsage, VkBuffer& buffer, 
