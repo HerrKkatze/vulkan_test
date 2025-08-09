@@ -70,6 +70,8 @@ class Start {
         VmaAllocator allocator;
         VmaAllocation vertexBufferAllocation;
         VmaAllocation indexBufferAllocation;
+        VkDescriptorPool descriptorPool;
+        std::vector<VkDescriptorSet> descriptorSets;
 
         struct UniformBufferObject {
             glm::mat4 model;
@@ -100,6 +102,8 @@ class Start {
         void createGraphicsPipeline();
         void createFramebuffers();
         void updateUniformBuffer(uint32_t curent_frame);
+        void createDescriptorPool();
+        void createDescriptorSets();
         void recreasteSwapChain();
         void createCommandPool();
         void createCommandBuffers();
@@ -109,7 +113,7 @@ class Start {
         void mainLoop();
         void draws_screeen(uint32_t f);
         void cleanup();
-        void recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex);
+        void recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex , uint32_t currentFrame);
         void createBuffer (VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory);
         void createVertexBuffer();
         void copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size);
