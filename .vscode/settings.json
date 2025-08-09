@@ -71,7 +71,11 @@
         "forward_list": "cpp",
         "ratio": "cpp",
         "stop_token": "cpp",
-        "thread": "cpp"
+        "thread": "cpp",
+        "cinttypes": "cpp",
+        "condition_variable": "cpp",
+        "mutex": "cpp",
+        "shared_mutex": "cpp"
     },
     "cmake.ignoreCMakeListsMissing": true
 }
