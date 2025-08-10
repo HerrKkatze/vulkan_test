@@ -1,5 +1,6 @@
 #define GLFW_INCLUDE_VULKAN
 #define VMA_IMPLEMENTATION 
+
 #include "Start.h"
 #include <iostream>
 
@@ -15,6 +16,8 @@
 #include <array>
 #include "include/vk_mem_alloc.h" 
 #include <glm/gtc/matrix_transform.hpp>
+#define STB_IMAGE_IMPLEMENTATION
+#include "include/stb_image.h"
 
 #include <chrono>
 
