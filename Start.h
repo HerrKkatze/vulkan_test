@@ -76,6 +76,9 @@ class Start {
         VkDescriptorPool descriptorPool;
         std::vector<VkDescriptorSet> descriptorSets;
 
+        VkImage textureImage;
+        VmaAllocation textureImageMemory;
+
         struct UniformBufferObject {
             glm::mat4 model;
             glm::mat4 view;
@@ -93,7 +96,7 @@ class Start {
     
         void cleanUpSwapChain();
         
-        
+        void createTextureImage();
         void createInstance();
         void createSurface();
         void pickPhysicalDevice();
@@ -126,6 +129,8 @@ class Start {
         void createBufferVMA(VkDeviceSize size, VkBufferUsageFlags usage, 
                     VmaMemoryUsage memoryUsage, VkBuffer& buffer, 
                     VmaAllocation& allocation) ;
+
+        void createImage(uint32_t width, uint32_t height, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VmaMemoryUsage memoryUsage, VkImage &image, VmaAllocation &imageMemory);
         
 
         

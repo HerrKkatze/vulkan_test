@@ -151,6 +151,7 @@ void Start::copyToBufferVMA(VmaAllocation allocation, const void* data, size_t s
     void* mappedData;
     vmaMapMemory(allocator, allocation, &mappedData);
     memcpy(mappedData, data, size);
+    vmaFlushAllocation(allocator, allocation, 0, size); // <-- добавь
     vmaUnmapMemory(allocator, allocation);
 }
 
@@ -172,6 +173,35 @@ void Start::createBufferVMA(VkDeviceSize size, VkBufferUsageFlags usage,
     }
 }
 
+void Start::createImage(uint32_t width, uint32_t height, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VmaMemoryUsage memoryUsage, VkImage &image, VmaAllocation &imageMemory)
+{
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.extent.width = width;
+    imageInfo.extent.height = height;
+    imageInfo.extent.depth = 1;
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.format = format;
+    imageInfo.tiling = tiling;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    imageInfo.usage = usage;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    if (vkCreateImage(device, &imageInfo, nullptr, &image) != VK_SUCCESS) {
+        throw std::runtime_error("failed to create image!");
+    }
+
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = memoryUsage;
+
+    if (vmaCreateImage(allocator, &imageInfo, &allocInfo, &image, &imageMemory, nullptr) != VK_SUCCESS) {
+        throw std::runtime_error("failed to create image with VMA!");
+    }
+    
+}
 
 void Start::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size)
 {
@@ -367,6 +397,8 @@ void Start::initVulkan() {
     std::cout << std::endl << "createFramebuffers" << std::endl;
     createCommandPool();
     std::cout << std::endl << "createCommandPool" << std::endl;
+    //createTextureImage();
+    std::cout << std::endl << "createTextureImage" << std::endl;
     createVertexBuffer();
     std::cout << std::endl << "createVertexBuffer" << std::endl;
     createIndexBuffer();
@@ -402,9 +434,9 @@ void Start::mainLoop() {
         }
 
         
-
+        std::cout << "1"<<std::endl;
         draws_screeen(curent_frame);
-        
+        std::cout << "2"<<std::endl;
 
         curent_frame = (curent_frame+1)% max_potok;
 
@@ -420,31 +452,43 @@ void Start::mainLoop() {
 
 void Start::draws_screeen(uint32_t curent_frame)
 {
+    std::cout << "=== Frame " << curent_frame << " ===" << std::endl;
+
+    
+
     if (framebufferResized) {
         framebufferResized = false;
         recreasteSwapChain();
+        std::cout << "!VK_SUCCESS"<<std::endl; 
         return;
     }
-    vkWaitForFences(device,1,&inFlightFence[curent_frame],VK_TRUE,UINT64_MAX);
+    VkResult fenceStatus = vkGetFenceStatus(device, inFlightFence[curent_frame]);
+    if (fenceStatus == VK_NOT_READY) {
+        vkWaitForFences(device, 1, &inFlightFence[curent_frame], VK_TRUE, UINT64_MAX);
+    }
     
-
+    vkResetFences(device, 1 ,&inFlightFence[curent_frame]);
 
     uint32_t miageIngex;
     VkResult res = vkAcquireNextImageKHR(device,SwapChain,UINT64_MAX, imageAvailableSemaphore[curent_frame] ,VK_NULL_HANDLE,&miageIngex);
 
     if(res == VK_ERROR_OUT_OF_DATE_KHR){
         recreasteSwapChain();
+        std::cout << "!VK_SUCCESS"<<std::endl; 
         return;
+    }else if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR) {
+        return; 
     }
+    
 
     updateUniformBuffer(curent_frame);
 
-    vkResetFences(device, 1 ,&inFlightFence[curent_frame]);
-        
+    
+    std::cout << "vkResetFences"<<std::endl;   
 
     vkResetCommandBuffer(commandBuffers[curent_frame],0);
     recordCommandBuffer(commandBuffers[curent_frame],miageIngex,curent_frame);
-
+    std::cout << "recordCommandBuffer"<<std::endl;   
     VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
 
     VkSemaphore waitSemaphores[] = {imageAvailableSemaphore[curent_frame]};
@@ -453,12 +497,15 @@ void Start::draws_screeen(uint32_t curent_frame)
 
     VkSubmitInfo submitInfo{};
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers = &commandBuffers[curent_frame];
-    submitInfo.pWaitDstStageMask = waitStages;
-    submitInfo.pWaitSemaphores = waitSemaphores;
+    submitInfo.waitSemaphoreCount   = 1;                      
+    submitInfo.pWaitSemaphores      = waitSemaphores;
+    submitInfo.pWaitDstStageMask    = waitStages;
+
+    submitInfo.commandBufferCount   = 1;
+    submitInfo.pCommandBuffers      = &commandBuffers[curent_frame];
+
     submitInfo.signalSemaphoreCount = 1;
-    submitInfo.pSignalSemaphores = signalSemaphores;
+    submitInfo.pSignalSemaphores    = signalSemaphores;
 
 
         
@@ -474,15 +521,37 @@ void Start::draws_screeen(uint32_t curent_frame)
 
 
         
+    
+    VkResult sres = vkQueueSubmit(graphicsQueue,1,&submitInfo,inFlightFence[curent_frame]);
+    if (sres != VK_SUCCESS) {
+        std::cerr << "vkQueueSubmit failed: " << sres << std::endl;
+    }
+    std::cout << "vkQueueSubmit"<<std::endl;
 
-    vkQueueSubmit(graphicsQueue,1,&submitInfo,inFlightFence[curent_frame]);
-
-
+    if (device == VK_NULL_HANDLE) {
+        throw std::runtime_error("Device is null!");
+    }
+    if (graphicsQueue == VK_NULL_HANDLE) {
+        throw std::runtime_error("Graphics queue is null!");
+    }
+    if (presentQueue == VK_NULL_HANDLE) {
+        throw std::runtime_error("Present queue is null!");
+    }
+    
     res = vkQueuePresentKHR(presentQueue, &presentInfo); 
+    
+    
+    
+       
+    
     if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR || framebufferResized) {
         framebufferResized = false;
+        std::cout << "!VK_SUCCESS"<<std::endl; 
         recreasteSwapChain();
+        return;
+        
     }
+    std::cout << "vkQueuePresentKHR"<<std::endl;
     //vkResetFences(device, 1, &inFlightFence[curent_frame]);
 
     
@@ -492,6 +561,8 @@ void Start::cleanup() {
     std::cout << "delete";
     vkDeviceWaitIdle(device);
     cleanUpSwapChain();
+
+    
 
     vkDestroyPipeline(device, graphicsPipeline, nullptr);
 
@@ -527,6 +598,8 @@ void Start::cleanup() {
         vertexBuffer = VK_NULL_HANDLE;
         vertexBufferAllocation = VK_NULL_HANDLE;
     }
+
+    
     
 
     if(allocator != VK_NULL_HANDLE) {
@@ -558,7 +631,9 @@ void Start::cleanup() {
 
     std::cout << "delete all";
 }
-
+const std::vector<const char*> validationLayers = {
+    "VK_LAYER_KHRONOS_validation"
+};
 void Start::createInstance()
 {
     VkApplicationInfo appInfo{};
@@ -567,7 +642,7 @@ void Start::createInstance()
     appInfo.applicationVersion = VK_MAKE_VERSION(0, 0, 1);
     appInfo.pEngineName = nullptr ; // "No Engine"
     appInfo.engineVersion = VK_MAKE_VERSION(1, 0, 0);
-    appInfo.apiVersion = VK_API_VERSION_1_4;
+    appInfo.apiVersion = VK_API_VERSION_1_3;
 
     VkInstanceCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -624,7 +699,7 @@ void Start::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPr
 
 void Start::cleanUpSwapChain()
 {
-    vkDestroySwapchainKHR(device,SwapChain,nullptr);
+    
 
     for (auto framebuffer : swapChainFramebuffers) {
         vkDestroyFramebuffer(device, framebuffer, nullptr);
@@ -635,7 +710,7 @@ void Start::cleanUpSwapChain()
         
     }
     
-    //vkDestroyCommandPool(device, commandPool, nullptr);
+    vkDestroySwapchainKHR(device,SwapChain,nullptr);
 }
 void Start::recreasteSwapChain(){
 
@@ -647,6 +722,7 @@ void Start::recreasteSwapChain(){
     }
 
     vkDeviceWaitIdle(device);
+    
     cleanUpSwapChain();
     createSwapChain();
     createImageViews();
@@ -724,8 +800,12 @@ void Start::createLogicalDevice()
 		deviceCreateInfo.pQueueCreateInfos = queueCreateInfos.data();
 
 		vkCreateDevice(physicadevise, &deviceCreateInfo, nullptr, &device);
+        
 		vkGetDeviceQueue(device, graphicsQueueFamilyIndex, 0, &graphicsQueue);
 		vkGetDeviceQueue(device, presentQueueFamilyIndex, 0, &presentQueue);
+        if (graphicsQueue == VK_NULL_HANDLE || presentQueue == VK_NULL_HANDLE) {
+            throw std::runtime_error("Failed to get device queues!");
+        }
 }
 
 void Start::pickPhysicalDevice()
@@ -1096,6 +1176,8 @@ void Start::createGraphicsPipeline()
     if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &graphicsPipeline) != VK_SUCCESS) {
         throw std::runtime_error("failed to create graphics pipeline!");
     }
+    vkDestroyShaderModule(device, shaderModuleFragment, nullptr);
+    vkDestroyShaderModule(device, shaderModuleVertex, nullptr);
 }
 
 void Start::createFramebuffers()
@@ -1188,6 +1270,34 @@ void Start::initAllocator()
     }
 }
 
+void Start::createTextureImage()
+{
+    int texWidth, texHeight, texChannels;
+    stbi_uc* pixels = stbi_load("textures/test.png", &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
+    VkDeviceSize imageSize = texWidth * texHeight * 4;
+
+    if (!pixels) {
+        throw std::runtime_error("failed to load texture test image!");
+    }
+
+    VkBuffer stagingBuffer;
+    VmaAllocation stagingBufferMemory;
+
+    createBufferVMA(imageSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 
+    VMA_MEMORY_USAGE_CPU_TO_GPU, 
+    stagingBuffer, stagingBufferMemory);
+
+    void* data;
+    
+    vmaMapMemory(allocator, stagingBufferMemory, &data);
+    memcpy(data, pixels, static_cast<size_t>(imageSize));
+    
+    vmaUnmapMemory(allocator, stagingBufferMemory);
+    stbi_image_free(pixels);
+
+    createImage(texWidth, texHeight, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VMA_MEMORY_USAGE_GPU_ONLY, textureImage, textureImageMemory);
+}
+
 void Start::createDescriptorSetLayout()
 {
     VkDescriptorSetLayoutBinding uboLayoutBinding{};
@@ -1224,6 +1334,8 @@ void Start::updateUniformBuffer(uint32_t curent_frame)
     ubo.proj[1][1] *= -1;
 
     memcpy(uniformBuffersMapped[curent_frame], &ubo, sizeof(ubo));
+
+    vmaFlushAllocation(allocator, uniformBuffersMemory[curent_frame], 0, sizeof(ubo));
 }
 
 void Start::createDescriptorPool()
