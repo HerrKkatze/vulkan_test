@@ -1,36 +1,37 @@
 {
-	"version": "2.0.0",
-	"tasks": [
-		{
-			"type": "cppbuild",
-			"label": "C/C++: g++.exe build Vulkan project",
-			"command": "C:\\mingw\\w64devkit\\bin\\g++.exe",
-			"args": [
-				"Start.cpp",
-				"katzef_game.cpp",
-				"-o",
-				"main.exe",
-				"-I", "C:\\VulkanSDK\\1.4.309.0\\Include",
-				"-I", "F:\\g1\\include",
-				"-L", "C:\\VulkanSDK\\1.4.309.0\\Lib",
-				"-L", "F:\\g1\\lib-mingw-w64",
-				"-lstdc++",
-				"-lglfw3",
-				"-lvulkan-1",
-				"-lgdi32",
-				"-lopengl32"
-			],
-			"options": {
-				"cwd": "${workspaceFolder}"
-			},
-			"problemMatcher": [
-				"$gcc"
-			],
-			"group": {
-				"kind": "build",
-				"isDefault": true
-			},
-			"detail": "Custom Vulkan build task"
-		}
-	]
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "type": "cppbuild",
+            "label": "C/C++: g++ build Vulkan project",
+            "command": "/usr/bin/g++",
+            "args": [
+                "-g",
+                "Start.cpp",
+                "katzef_game.cpp",
+                "-o",
+                "main",
+                "-I", "/home/gin/Загрузки/vulkansdk-linux-x86_64-1.4.321.1/1.4.321.1/x86_64/include",
+                "-L", "/home/gin/Загрузки/vulkansdk-linux-x86_64-1.4.321.1/1.4.321.1/x86_64/lib",
+                "-lglfw",
+                "-lvulkan",
+                "-ldl",
+                "-lpthread",
+                "-lX11",
+                "-lXrandr",
+                "-lXi"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "detail": "Custom Vulkan build task for Linux"
+        }
+    ]
 }

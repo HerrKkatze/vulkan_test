@@ -397,7 +397,7 @@ void Start::initVulkan() {
     std::cout << std::endl << "createFramebuffers" << std::endl;
     createCommandPool();
     std::cout << std::endl << "createCommandPool" << std::endl;
-    //createTextureImage();
+    createTextureImage();
     std::cout << std::endl << "createTextureImage" << std::endl;
     createVertexBuffer();
     std::cout << std::endl << "createVertexBuffer" << std::endl;
@@ -561,6 +561,10 @@ void Start::cleanup() {
     std::cout << "delete";
     vkDeviceWaitIdle(device);
     cleanUpSwapChain();
+
+    
+    vmaDestroyImage(allocator, textureImage, textureImageMemory);
+
 
     
 
@@ -1273,7 +1277,7 @@ void Start::initAllocator()
 void Start::createTextureImage()
 {
     int texWidth, texHeight, texChannels;
-    stbi_uc* pixels = stbi_load("textures/test.png", &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
+    stbi_uc* pixels = stbi_load("textures/image.png", &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
     VkDeviceSize imageSize = texWidth * texHeight * 4;
 
     if (!pixels) {
@@ -1296,6 +1300,8 @@ void Start::createTextureImage()
     stbi_image_free(pixels);
 
     createImage(texWidth, texHeight, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VMA_MEMORY_USAGE_GPU_ONLY, textureImage, textureImageMemory);
+
+    vmaDestroyBuffer(allocator, stagingBuffer, stagingBufferMemory);
 }
 
 void Start::createDescriptorSetLayout()
