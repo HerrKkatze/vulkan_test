@@ -434,9 +434,9 @@ void Start::mainLoop() {
         }
 
         
-        std::cout << "1"<<std::endl;
+        std::cout << "draws_screeen(curent_frame);"<<std::endl;
         draws_screeen(curent_frame);
-        std::cout << "2"<<std::endl;
+        
 
         curent_frame = (curent_frame+1)% max_potok;
 
