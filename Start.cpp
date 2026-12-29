@@ -369,18 +369,22 @@ void Start::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageInd
         vkCmdDrawIndexed(commandBuffer, static_cast<uint32_t>(indices.size()), 1, 0, 0, 0);
     }
 
-    // Loaded OBJ model (vertex colors + lighting, no texture)
-    if (modelIndexCount > 0) {
-        VkBuffer modelVertexBuffers[] = {modelVertexBuffer};
-        vkCmdBindVertexBuffers(commandBuffer, 0, 1, modelVertexBuffers, offsets);
-        vkCmdBindIndexBuffer(commandBuffer, modelIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+    // Loaded OBJ models (vertex colors + lighting, no texture)
+    for (const Model& model : models) {
+        if (model.indexCount == 0) {
+            continue;
+        }
 
-        pushConstants.model = objectModelMatrix;
+        VkBuffer modelVertexBuffers[] = {model.vertexBuffer};
+        vkCmdBindVertexBuffers(commandBuffer, 0, 1, modelVertexBuffers, offsets);
+        vkCmdBindIndexBuffer(commandBuffer, model.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+
+        pushConstants.model = model.transform;
         pushConstants.params = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f); // useTexture = 0
         vkCmdPushConstants(commandBuffer, pipelineLayout,
             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
             0, sizeof(pushConstants), &pushConstants);
-        vkCmdDrawIndexed(commandBuffer, modelIndexCount, 1, 0, 0, 0);
+        vkCmdDrawIndexed(commandBuffer, model.indexCount, 1, 0, 0, 0);
     }
 
     vkCmdEndRenderPass(commandBuffer);
@@ -663,10 +667,14 @@ void Start::createIndexBuffer()
     
 }
 
-void Start::createModelBuffers()
+void Start::createModelBuffers(const std::string& name, const glm::mat4& transform)
 {
-    MeshData model = loadOBJ("model/Handstand.obj", 2.0f);
-    modelIndexCount = static_cast<uint32_t>(model.indices.size());
+    std::string path = "model/" + name;
+    MeshData model = loadOBJ(path, 2.0f);
+
+    Model gpuModel{};
+    gpuModel.indexCount = static_cast<uint32_t>(model.indices.size());
+    gpuModel.transform = transform;
 
     VkDeviceSize vertexSize = sizeof(Vertex) * model.vertices.size();
     VkDeviceSize indexSize = sizeof(uint32_t) * model.indices.size();
@@ -681,9 +689,9 @@ void Start::createModelBuffers()
 
     createBufferVMA(vertexSize,
         VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-        VMA_MEMORY_USAGE_GPU_ONLY, modelVertexBuffer, modelVertexBufferAllocation);
+        VMA_MEMORY_USAGE_GPU_ONLY, gpuModel.vertexBuffer, gpuModel.vertexAllocation);
 
-    copyBuffer(stagingBuffer, modelVertexBuffer, vertexSize);
+    copyBuffer(stagingBuffer, gpuModel.vertexBuffer, vertexSize);
     vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
 
     // Index buffer
@@ -693,12 +701,14 @@ void Start::createModelBuffers()
 
     createBufferVMA(indexSize,
         VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-        VMA_MEMORY_USAGE_GPU_ONLY, modelIndexBuffer, modelIndexBufferAllocation);
+        VMA_MEMORY_USAGE_GPU_ONLY, gpuModel.indexBuffer, gpuModel.indexAllocation);
 
-    copyBuffer(stagingBuffer, modelIndexBuffer, indexSize);
+    copyBuffer(stagingBuffer, gpuModel.indexBuffer, indexSize);
     vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
 
-    std::cout << "Loaded model model/Handstand.obj: "
+    models.push_back(gpuModel);
+
+    std::cout << "Loaded model " << path << ": "
               << model.vertices.size() << " vertices, "
               << model.indices.size() / 3 << " triangles" << std::endl;
 }
@@ -841,7 +851,12 @@ void Start::initVulkan() {
     std::cout << std::endl << "createVertexBuffer" << std::endl;
     createIndexBuffer();
     std::cout << std::endl << "createIndexBuffer" << std::endl;
-    createModelBuffers();
+    // OBJ models are Y-up, our scene is Z-up
+    glm::mat4 objUpToZUp = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    createModelBuffers("Handstand.obj",
+        glm::translate(glm::mat4(1.0f), glm::vec3(-1.2f, 1.0f, 0.0f)) * objUpToZUp);
+    createModelBuffers("Apollo_Kitedout.obj",
+        glm::translate(glm::mat4(1.0f), glm::vec3(1.2f, 1.0f, 0.0f)) * objUpToZUp);
     std::cout << std::endl << "createModelBuffers" << std::endl;
     createUniformBuffers();
     std::cout << std::endl << "createUniformBuffers" << std::endl;
@@ -963,7 +978,7 @@ void Start::mouseCallback(GLFWwindow* window, double xpos, double ypos)
     app->lastMouseY = ypos;
 
     const float sensitivity = 0.1f;
-    app->cameraYaw += xoffset * sensitivity;
+    app->cameraYaw -= xoffset * sensitivity;
     app->cameraPitch += yoffset * sensitivity;
     app->cameraPitch = glm::clamp(app->cameraPitch, -89.0f, 89.0f);
     app->updateCameraVectors();
@@ -1124,17 +1139,19 @@ void Start::cleanup() {
         vertexBufferAllocation = VK_NULL_HANDLE;
     }
 
-    if(modelIndexBuffer != VK_NULL_HANDLE) {
-        vmaDestroyBuffer(allocator, modelIndexBuffer, modelIndexBufferAllocation);
-        modelIndexBuffer = VK_NULL_HANDLE;
-        modelIndexBufferAllocation = VK_NULL_HANDLE;
+    for (Model& model : models) {
+        if (model.indexBuffer != VK_NULL_HANDLE) {
+            vmaDestroyBuffer(allocator, model.indexBuffer, model.indexAllocation);
+            model.indexBuffer = VK_NULL_HANDLE;
+            model.indexAllocation = VK_NULL_HANDLE;
+        }
+        if (model.vertexBuffer != VK_NULL_HANDLE) {
+            vmaDestroyBuffer(allocator, model.vertexBuffer, model.vertexAllocation);
+            model.vertexBuffer = VK_NULL_HANDLE;
+            model.vertexAllocation = VK_NULL_HANDLE;
+        }
     }
-
-    if(modelVertexBuffer != VK_NULL_HANDLE) {
-        vmaDestroyBuffer(allocator, modelVertexBuffer, modelVertexBufferAllocation);
-        modelVertexBuffer = VK_NULL_HANDLE;
-        modelVertexBufferAllocation = VK_NULL_HANDLE;
-    }
+    models.clear();
 
     
     
@@ -1962,17 +1979,14 @@ void Start::updateUniformBuffer(uint32_t curent_frame)
     ubo.proj[1][1] *= -1;
 
     modelMatrices[0] =
-        glm::translate(glm::mat4(1.0f), glm::vec3(-1.5f, 0.0f, 0.0f)) *
+        glm::translate(glm::mat4(1.0f), glm::vec3(-0.45f, 4.0f, 0.0f)) *
         glm::rotate(glm::mat4(1.0f), time * glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
 
     modelMatrices[1] =
-        glm::translate(glm::mat4(1.0f), glm::vec3(1.5f, 0.0f, 0.0f)) *
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.45f, 4.0f, 0.0f)) *
         glm::rotate(glm::mat4(1.0f), -time * glm::radians(60.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
         glm::rotate(glm::mat4(1.0f), time * glm::radians(30.0f), glm::vec3(0.0f, 0.0f, 1.0f)) *
         glm::scale(glm::mat4(1.0f), glm::vec3(0.7f));
-
-    // OBJ model is Y-up, our scene is Z-up
-    objectModelMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
 
     memcpy(uniformBuffersMapped[curent_frame], &ubo, sizeof(ubo));
 

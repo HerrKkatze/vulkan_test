@@ -119,11 +119,12 @@ add_custom_command(TARGET vulkan_test POST_BUILD
 )
 
 # Copy local 3D models next to the executable (model/ is not stored in git)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/model/Handstand.obj")
+file(GLOB MODEL_OBJ_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/model/*.obj")
+if(MODEL_OBJ_FILES)
     add_custom_command(TARGET vulkan_test POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:vulkan_test>/model"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/model/Handstand.obj" "$<TARGET_FILE_DIR:vulkan_test>/model/Handstand.obj"
-        COMMENT "Copying 3D model"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${MODEL_OBJ_FILES} "$<TARGET_FILE_DIR:vulkan_test>/model"
+        COMMENT "Copying 3D models"
         VERBATIM
     )
 endif()

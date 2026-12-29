@@ -103,11 +103,15 @@ class Start {
         VmaAllocation depthImageMemory = VK_NULL_HANDLE;
         VkImageView depthImageView = VK_NULL_HANDLE;
 
-        VkBuffer modelVertexBuffer = VK_NULL_HANDLE;
-        VmaAllocation modelVertexBufferAllocation = VK_NULL_HANDLE;
-        VkBuffer modelIndexBuffer = VK_NULL_HANDLE;
-        VmaAllocation modelIndexBufferAllocation = VK_NULL_HANDLE;
-        uint32_t modelIndexCount = 0;
+        struct Model {
+            VkBuffer vertexBuffer = VK_NULL_HANDLE;
+            VmaAllocation vertexAllocation = VK_NULL_HANDLE;
+            VkBuffer indexBuffer = VK_NULL_HANDLE;
+            VmaAllocation indexAllocation = VK_NULL_HANDLE;
+            uint32_t indexCount = 0;
+            glm::mat4 transform{1.0f};
+        };
+        std::vector<Model> models;
 
         struct UniformBufferObject {
             glm::mat4 view;
@@ -123,7 +127,6 @@ class Start {
             glm::mat4(1.0f),
             glm::mat4(1.0f)
         };
-        glm::mat4 objectModelMatrix{1.0f};
 
         // Camera (world is Z-up)
         glm::vec3 cameraPos{0.0f, -4.5f, 1.8f};
@@ -180,7 +183,7 @@ class Start {
         void recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex , uint32_t currentFrame);
         void createBuffer (VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory);
         void createVertexBuffer();
-        void createModelBuffers();
+        void createModelBuffers(const std::string& name, const glm::mat4& transform = glm::mat4(1.0f));
         void processInput(float deltaTime);
         void updateCameraVectors();
         static void mouseCallback(GLFWwindow* window, double xpos, double ypos);
