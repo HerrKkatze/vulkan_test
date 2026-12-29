@@ -1434,8 +1434,21 @@ void Start::createSwapChain()
 
     VkSurfaceCapabilitiesKHR psurfaceCapabilities;
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicadevise,surface,&psurfaceCapabilities);
+
     VkExtent2D extend = psurfaceCapabilities.currentExtent;
+    if (extend.width == UINT32_MAX || extend.height == UINT32_MAX) {
+        int fbWidth = 0, fbHeight = 0;
+        glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
+        extend.width = std::clamp<uint32_t>(static_cast<uint32_t>(fbWidth),
+            psurfaceCapabilities.minImageExtent.width, psurfaceCapabilities.maxImageExtent.width);
+        extend.height = std::clamp<uint32_t>(static_cast<uint32_t>(fbHeight),
+            psurfaceCapabilities.minImageExtent.height, psurfaceCapabilities.maxImageExtent.height);
+    }
+
     uint32_t imageCount = psurfaceCapabilities.minImageCount + 1;
+    if (psurfaceCapabilities.maxImageCount > 0 && imageCount > psurfaceCapabilities.maxImageCount) {
+        imageCount = psurfaceCapabilities.maxImageCount;
+    }
 
     VkSurfaceFormatKHR Sformat = swapChainFormats.data()[0];
     for(VkSurfaceFormatKHR j :swapChainFormats ){
@@ -1490,7 +1503,10 @@ void Start::createSwapChain()
     
     
 
-    vkCreateSwapchainKHR(device, &SwapChainCreateInfo,nullptr, &SwapChain);
+    VkResult swapChainResult = vkCreateSwapchainKHR(device, &SwapChainCreateInfo, nullptr, &SwapChain);
+    if (swapChainResult != VK_SUCCESS) {
+        throw std::runtime_error("failed to create swap chain! VkResult = " + std::to_string(swapChainResult));
+    }
 
 
     
