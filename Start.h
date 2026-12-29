@@ -76,8 +76,14 @@ class Start {
         VkDescriptorPool descriptorPool;
         std::vector<VkDescriptorSet> descriptorSets;
 
-        VkImage textureImage;
-        VmaAllocation textureImageMemory;
+        VkImage textureImage = VK_NULL_HANDLE;
+        VmaAllocation textureImageMemory = VK_NULL_HANDLE;
+        VkImageView textureImageView = VK_NULL_HANDLE;
+        VkSampler textureSampler = VK_NULL_HANDLE;
+
+        VkImage depthImage = VK_NULL_HANDLE;
+        VmaAllocation depthImageMemory = VK_NULL_HANDLE;
+        VkImageView depthImageView = VK_NULL_HANDLE;
 
         struct UniformBufferObject {
             glm::mat4 model;
@@ -97,6 +103,15 @@ class Start {
         void cleanUpSwapChain();
         
         void createTextureImage();
+        void createTextureImageView();
+        void createTextureSampler();
+        VkImageView createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags);
+        void transitionImageLayout(VkImage image, VkFormat format, VkImageLayout oldLayout, VkImageLayout newLayout);
+        void copyBufferToImage(VkBuffer buffer, VkImage image, uint32_t width, uint32_t height);
+        VkCommandBuffer beginSingleTimeCommands();
+        void endSingleTimeCommands(VkCommandBuffer commandBuffer);
+        VkFormat findDepthFormat();
+        void createDepthResources();
         void createInstance();
         void createSurface();
         void pickPhysicalDevice();
