@@ -10,9 +10,14 @@
 #include <set>
 #include <algorithm>
 #include <fstream>
+#include <sstream>
+#include <unordered_map>
+#include <cmath>
+#include <cstdint>
 #include <chrono>
 #include <thread>
 #include <glm/glm.hpp>
+#include <glm/geometric.hpp>
 #include <array>
 #include "include/vk_mem_alloc.h" 
 #include <glm/gtc/matrix_transform.hpp>
@@ -24,6 +29,7 @@
 
 
 Start::Start() {
+    updateCameraVectors();
 }
 
 
@@ -39,66 +45,247 @@ uint32_t findMemoryType( VkPhysicalDevice physicalDevice ,uint32_t typeFilter, V
 
     throw std::runtime_error("failed to find suitable memory type!");
 }
-struct Vertex {
-    glm::vec3 pos;
-    glm::vec2 texCoord;
 
-    static VkVertexInputBindingDescription getBindingDescription() {
-        VkVertexInputBindingDescription bindingDescription{};
-        bindingDescription.binding = 0;
-        bindingDescription.stride = sizeof(Vertex);
-        bindingDescription.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+VkVertexInputBindingDescription Vertex::getBindingDescription() {
+    VkVertexInputBindingDescription bindingDescription{};
+    bindingDescription.binding = 0;
+    bindingDescription.stride = sizeof(Vertex);
+    bindingDescription.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
-        return bindingDescription;
+    return bindingDescription;
+}
+
+std::array<VkVertexInputAttributeDescription, 4> Vertex::getAttributeDescriptions() {
+    std::array<VkVertexInputAttributeDescription, 4> attributeDescriptions{};
+
+    attributeDescriptions[0].binding = 0;
+    attributeDescriptions[0].location = 0;
+    attributeDescriptions[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attributeDescriptions[0].offset = offsetof(Vertex, pos);
+
+    attributeDescriptions[1].binding = 0;
+    attributeDescriptions[1].location = 1;
+    attributeDescriptions[1].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attributeDescriptions[1].offset = offsetof(Vertex, color);
+
+    attributeDescriptions[2].binding = 0;
+    attributeDescriptions[2].location = 2;
+    attributeDescriptions[2].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attributeDescriptions[2].offset = offsetof(Vertex, normal);
+
+    attributeDescriptions[3].binding = 0;
+    attributeDescriptions[3].location = 3;
+    attributeDescriptions[3].format = VK_FORMAT_R32G32_SFLOAT;
+    attributeDescriptions[3].offset = offsetof(Vertex, texCoord);
+
+    return attributeDescriptions;
+}
+
+static int parseObjIndex(const std::string& token, size_t count) {
+    if (token.empty()) {
+        return -1;
     }
-    static std::array<VkVertexInputAttributeDescription, 2> getAttributeDescriptions() {
-        std::array<VkVertexInputAttributeDescription, 2> attributeDescriptions{};
-
-        attributeDescriptions[0].binding = 0;
-        attributeDescriptions[0].location = 0;
-        attributeDescriptions[0].format = VK_FORMAT_R32G32B32_SFLOAT;
-        attributeDescriptions[0].offset = offsetof(Vertex, pos);
-
-        attributeDescriptions[1].binding = 0;
-        attributeDescriptions[1].location = 1;
-        attributeDescriptions[1].format = VK_FORMAT_R32G32_SFLOAT;
-        attributeDescriptions[1].offset = offsetof(Vertex, texCoord);
-
-        return attributeDescriptions;
+    int index = std::stoi(token);
+    if (index < 0) {
+        return static_cast<int>(count) + index;
     }
-};
+    return index - 1;
+}
+
+// Loads a Wavefront .obj model:
+// - v (x y z [r g b]), vt, vn
+// - faces with v, v/vt, v//vn, v/vt/vn, negative indices and n-gons
+// - computes smooth normals if the file has no vn
+// - centers the model at the origin and scales it so its largest dimension equals targetSize
+MeshData loadOBJ(const std::string& path, float targetSize) {
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        throw std::runtime_error("failed to open model: " + path);
+    }
+
+    std::vector<glm::vec3> positions;
+    std::vector<glm::vec3> colors;
+    std::vector<glm::vec2> texCoords;
+    std::vector<glm::vec3> normals;
+
+    MeshData mesh;
+    std::vector<uint8_t> vertexHasNormal;
+    std::unordered_map<uint64_t, uint32_t> vertexLookup;
+
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.empty() || line[0] == '#') {
+            continue;
+        }
+
+        std::istringstream ss(line);
+        std::string type;
+        ss >> type;
+
+        if (type == "v") {
+            glm::vec3 pos{};
+            ss >> pos.x >> pos.y >> pos.z;
+            positions.push_back(pos);
+
+            float r = 1.0f, g = 1.0f, b = 1.0f;
+            if (ss >> r >> g >> b) {
+                colors.push_back({r, g, b});
+            } else {
+                colors.push_back({1.0f, 1.0f, 1.0f});
+            }
+        } else if (type == "vt") {
+            glm::vec2 uv{};
+            ss >> uv.x >> uv.y;
+            texCoords.push_back(uv);
+        } else if (type == "vn") {
+            glm::vec3 n{};
+            ss >> n.x >> n.y >> n.z;
+            normals.push_back(n);
+        } else if (type == "f") {
+            std::vector<uint32_t> faceIndices;
+            std::string token;
+
+            while (ss >> token) {
+                size_t slash1 = token.find('/');
+                std::string posToken = (slash1 == std::string::npos) ? token : token.substr(0, slash1);
+                int posIndex = parseObjIndex(posToken, positions.size());
+
+                int texIndex = -1;
+                int normalIndex = -1;
+                if (slash1 != std::string::npos) {
+                    size_t slash2 = token.find('/', slash1 + 1);
+                    std::string texToken = (slash2 == std::string::npos)
+                        ? token.substr(slash1 + 1)
+                        : token.substr(slash1 + 1, slash2 - slash1 - 1);
+                    texIndex = parseObjIndex(texToken, texCoords.size());
+
+                    if (slash2 != std::string::npos) {
+                        std::string normalToken = token.substr(slash2 + 1);
+                        normalIndex = parseObjIndex(normalToken, normals.size());
+                    }
+                }
+
+                if (posIndex < 0 || posIndex >= static_cast<int>(positions.size())) {
+                    throw std::runtime_error("invalid vertex index in model: " + path);
+                }
+
+                uint64_t key =
+                    (static_cast<uint64_t>(posIndex + 1) << 42) |
+                    (static_cast<uint64_t>(texIndex + 1) << 21) |
+                    static_cast<uint64_t>(normalIndex + 1);
+
+                auto found = vertexLookup.find(key);
+                uint32_t vertexIndex = 0;
+                if (found == vertexLookup.end()) {
+                    Vertex vertex{};
+                    vertex.pos = positions[posIndex];
+                    vertex.color = colors[posIndex];
+                    vertex.texCoord = (texIndex >= 0 && texIndex < static_cast<int>(texCoords.size()))
+                        ? texCoords[texIndex] : glm::vec2(0.0f);
+                    if (normalIndex >= 0 && normalIndex < static_cast<int>(normals.size())) {
+                        vertex.normal = glm::normalize(normals[normalIndex]);
+                    } else {
+                        vertex.normal = glm::vec3(0.0f);
+                    }
+
+                    vertexIndex = static_cast<uint32_t>(mesh.vertices.size());
+                    mesh.vertices.push_back(vertex);
+                    vertexHasNormal.push_back(normalIndex >= 0 ? 1 : 0);
+                    vertexLookup.emplace(key, vertexIndex);
+                } else {
+                    vertexIndex = found->second;
+                }
+
+                faceIndices.push_back(vertexIndex);
+            }
+
+            for (size_t i = 1; i + 1 < faceIndices.size(); ++i) {
+                mesh.indices.push_back(faceIndices[0]);
+                mesh.indices.push_back(faceIndices[i]);
+                mesh.indices.push_back(faceIndices[i + 1]);
+            }
+        }
+    }
+
+    if (mesh.vertices.empty() || mesh.indices.empty()) {
+        throw std::runtime_error("model has no geometry: " + path);
+    }
+
+    // Smooth normals for files without vn
+    std::vector<glm::vec3> accumulatedNormals(mesh.vertices.size(), glm::vec3(0.0f));
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        uint32_t a = mesh.indices[i];
+        uint32_t b = mesh.indices[i + 1];
+        uint32_t c = mesh.indices[i + 2];
+        glm::vec3 faceNormal = glm::cross(
+            mesh.vertices[b].pos - mesh.vertices[a].pos,
+            mesh.vertices[c].pos - mesh.vertices[a].pos);
+
+        if (!vertexHasNormal[a]) accumulatedNormals[a] += faceNormal;
+        if (!vertexHasNormal[b]) accumulatedNormals[b] += faceNormal;
+        if (!vertexHasNormal[c]) accumulatedNormals[c] += faceNormal;
+    }
+
+    for (size_t i = 0; i < mesh.vertices.size(); ++i) {
+        if (!vertexHasNormal[i]) {
+            float len = glm::length(accumulatedNormals[i]);
+            mesh.vertices[i].normal = (len > 0.000001f)
+                ? accumulatedNormals[i] / len
+                : glm::vec3(0.0f, 0.0f, 1.0f);
+        }
+    }
+
+    // Normalize scale and center
+    glm::vec3 minBounds = mesh.vertices[0].pos;
+    glm::vec3 maxBounds = mesh.vertices[0].pos;
+    for (const Vertex& vertex : mesh.vertices) {
+        minBounds = glm::min(minBounds, vertex.pos);
+        maxBounds = glm::max(maxBounds, vertex.pos);
+    }
+
+    glm::vec3 center = (minBounds + maxBounds) * 0.5f;
+    glm::vec3 extent = maxBounds - minBounds;
+    float maxExtent = std::max(extent.x, std::max(extent.y, extent.z));
+    float scale = (maxExtent > 0.0f) ? targetSize / maxExtent : 1.0f;
+
+    for (Vertex& vertex : mesh.vertices) {
+        vertex.pos = (vertex.pos - center) * scale;
+    }
+
+    return mesh;
+}
 
 const std::vector<Vertex> vertices = {
     // +Z
-    {{-0.5f, -0.5f,  0.5f}, {0.0f, 1.0f}},
-    {{ 0.5f, -0.5f,  0.5f}, {1.0f, 1.0f}},
-    {{ 0.5f,  0.5f,  0.5f}, {1.0f, 0.0f}},
-    {{-0.5f,  0.5f,  0.5f}, {0.0f, 0.0f}},
+    {{-0.5f, -0.5f,  0.5f}, {1, 1, 1}, {0, 0, 1}, {0.0f, 1.0f}},
+    {{ 0.5f, -0.5f,  0.5f}, {1, 1, 1}, {0, 0, 1}, {1.0f, 1.0f}},
+    {{ 0.5f,  0.5f,  0.5f}, {1, 1, 1}, {0, 0, 1}, {1.0f, 0.0f}},
+    {{-0.5f,  0.5f,  0.5f}, {1, 1, 1}, {0, 0, 1}, {0.0f, 0.0f}},
     // -Z
-    {{ 0.5f, -0.5f, -0.5f}, {0.0f, 1.0f}},
-    {{-0.5f, -0.5f, -0.5f}, {1.0f, 1.0f}},
-    {{-0.5f,  0.5f, -0.5f}, {1.0f, 0.0f}},
-    {{ 0.5f,  0.5f, -0.5f}, {0.0f, 0.0f}},
+    {{ 0.5f, -0.5f, -0.5f}, {1, 1, 1}, {0, 0, -1}, {0.0f, 1.0f}},
+    {{-0.5f, -0.5f, -0.5f}, {1, 1, 1}, {0, 0, -1}, {1.0f, 1.0f}},
+    {{-0.5f,  0.5f, -0.5f}, {1, 1, 1}, {0, 0, -1}, {1.0f, 0.0f}},
+    {{ 0.5f,  0.5f, -0.5f}, {1, 1, 1}, {0, 0, -1}, {0.0f, 0.0f}},
     // +X
-    {{ 0.5f, -0.5f,  0.5f}, {0.0f, 1.0f}},
-    {{ 0.5f, -0.5f, -0.5f}, {1.0f, 1.0f}},
-    {{ 0.5f,  0.5f, -0.5f}, {1.0f, 0.0f}},
-    {{ 0.5f,  0.5f,  0.5f}, {0.0f, 0.0f}},
+    {{ 0.5f, -0.5f,  0.5f}, {1, 1, 1}, {1, 0, 0}, {0.0f, 1.0f}},
+    {{ 0.5f, -0.5f, -0.5f}, {1, 1, 1}, {1, 0, 0}, {1.0f, 1.0f}},
+    {{ 0.5f,  0.5f, -0.5f}, {1, 1, 1}, {1, 0, 0}, {1.0f, 0.0f}},
+    {{ 0.5f,  0.5f,  0.5f}, {1, 1, 1}, {1, 0, 0}, {0.0f, 0.0f}},
     // -X
-    {{-0.5f, -0.5f, -0.5f}, {0.0f, 1.0f}},
-    {{-0.5f, -0.5f,  0.5f}, {1.0f, 1.0f}},
-    {{-0.5f,  0.5f,  0.5f}, {1.0f, 0.0f}},
-    {{-0.5f,  0.5f, -0.5f}, {0.0f, 0.0f}},
+    {{-0.5f, -0.5f, -0.5f}, {1, 1, 1}, {-1, 0, 0}, {0.0f, 1.0f}},
+    {{-0.5f, -0.5f,  0.5f}, {1, 1, 1}, {-1, 0, 0}, {1.0f, 1.0f}},
+    {{-0.5f,  0.5f,  0.5f}, {1, 1, 1}, {-1, 0, 0}, {1.0f, 0.0f}},
+    {{-0.5f,  0.5f, -0.5f}, {1, 1, 1}, {-1, 0, 0}, {0.0f, 0.0f}},
     // +Y
-    {{-0.5f,  0.5f,  0.5f}, {0.0f, 1.0f}},
-    {{ 0.5f,  0.5f,  0.5f}, {1.0f, 1.0f}},
-    {{ 0.5f,  0.5f, -0.5f}, {1.0f, 0.0f}},
-    {{-0.5f,  0.5f, -0.5f}, {0.0f, 0.0f}},
+    {{-0.5f,  0.5f,  0.5f}, {1, 1, 1}, {0, 1, 0}, {0.0f, 1.0f}},
+    {{ 0.5f,  0.5f,  0.5f}, {1, 1, 1}, {0, 1, 0}, {1.0f, 1.0f}},
+    {{ 0.5f,  0.5f, -0.5f}, {1, 1, 1}, {0, 1, 0}, {1.0f, 0.0f}},
+    {{-0.5f,  0.5f, -0.5f}, {1, 1, 1}, {0, 1, 0}, {0.0f, 0.0f}},
     // -Y
-    {{-0.5f, -0.5f, -0.5f}, {0.0f, 1.0f}},
-    {{ 0.5f, -0.5f, -0.5f}, {1.0f, 1.0f}},
-    {{ 0.5f, -0.5f,  0.5f}, {1.0f, 0.0f}},
-    {{-0.5f, -0.5f,  0.5f}, {0.0f, 0.0f}}
+    {{-0.5f, -0.5f, -0.5f}, {1, 1, 1}, {0, -1, 0}, {0.0f, 1.0f}},
+    {{ 0.5f, -0.5f, -0.5f}, {1, 1, 1}, {0, -1, 0}, {1.0f, 1.0f}},
+    {{ 0.5f, -0.5f,  0.5f}, {1, 1, 1}, {0, -1, 0}, {1.0f, 0.0f}},
+    {{-0.5f, -0.5f,  0.5f}, {1, 1, 1}, {0, -1, 0}, {0.0f, 0.0f}}
 };
 
 const std::vector<uint16_t> indices = {
@@ -163,17 +350,37 @@ void Start::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageInd
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
     
 
-    VkBuffer vertexBuffers[] = {vertexBuffer};
-    VkDeviceSize offsets[] = {0};
-    vkCmdBindVertexBuffers(commandBuffer, 0, 1, vertexBuffers, offsets);
-
-    vkCmdBindIndexBuffer(commandBuffer, indexBuffer, 0, VK_INDEX_TYPE_UINT16);
-
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &descriptorSets[currentFrame], 0, nullptr);
 
+    VkDeviceSize offsets[] = {0};
+    PushConstants pushConstants{};
+
+    // Textured cubes
+    VkBuffer cubeVertexBuffers[] = {vertexBuffer};
+    vkCmdBindVertexBuffers(commandBuffer, 0, 1, cubeVertexBuffers, offsets);
+    vkCmdBindIndexBuffer(commandBuffer, indexBuffer, 0, VK_INDEX_TYPE_UINT16);
+
     for (const glm::mat4& model : modelMatrices) {
-        vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(glm::mat4), &model);
+        pushConstants.model = model;
+        pushConstants.params = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f); // useTexture = 1
+        vkCmdPushConstants(commandBuffer, pipelineLayout,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            0, sizeof(pushConstants), &pushConstants);
         vkCmdDrawIndexed(commandBuffer, static_cast<uint32_t>(indices.size()), 1, 0, 0, 0);
+    }
+
+    // Loaded OBJ model (vertex colors + lighting, no texture)
+    if (modelIndexCount > 0) {
+        VkBuffer modelVertexBuffers[] = {modelVertexBuffer};
+        vkCmdBindVertexBuffers(commandBuffer, 0, 1, modelVertexBuffers, offsets);
+        vkCmdBindIndexBuffer(commandBuffer, modelIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+
+        pushConstants.model = objectModelMatrix;
+        pushConstants.params = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f); // useTexture = 0
+        vkCmdPushConstants(commandBuffer, pipelineLayout,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            0, sizeof(pushConstants), &pushConstants);
+        vkCmdDrawIndexed(commandBuffer, modelIndexCount, 1, 0, 0, 0);
     }
 
     vkCmdEndRenderPass(commandBuffer);
@@ -456,6 +663,46 @@ void Start::createIndexBuffer()
     
 }
 
+void Start::createModelBuffers()
+{
+    MeshData model = loadOBJ("model/Handstand.obj", 2.0f);
+    modelIndexCount = static_cast<uint32_t>(model.indices.size());
+
+    VkDeviceSize vertexSize = sizeof(Vertex) * model.vertices.size();
+    VkDeviceSize indexSize = sizeof(uint32_t) * model.indices.size();
+
+    VkBuffer stagingBuffer;
+    VmaAllocation stagingAllocation;
+
+    // Vertex buffer
+    createBufferVMA(vertexSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VMA_MEMORY_USAGE_CPU_ONLY, stagingBuffer, stagingAllocation);
+    copyToBufferVMA(stagingAllocation, model.vertices.data(), static_cast<size_t>(vertexSize));
+
+    createBufferVMA(vertexSize,
+        VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        VMA_MEMORY_USAGE_GPU_ONLY, modelVertexBuffer, modelVertexBufferAllocation);
+
+    copyBuffer(stagingBuffer, modelVertexBuffer, vertexSize);
+    vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
+
+    // Index buffer
+    createBufferVMA(indexSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VMA_MEMORY_USAGE_CPU_ONLY, stagingBuffer, stagingAllocation);
+    copyToBufferVMA(stagingAllocation, model.indices.data(), static_cast<size_t>(indexSize));
+
+    createBufferVMA(indexSize,
+        VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+        VMA_MEMORY_USAGE_GPU_ONLY, modelIndexBuffer, modelIndexBufferAllocation);
+
+    copyBuffer(stagingBuffer, modelIndexBuffer, indexSize);
+    vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
+
+    std::cout << "Loaded model model/Handstand.obj: "
+              << model.vertices.size() << " vertices, "
+              << model.indices.size() / 3 << " triangles" << std::endl;
+}
+
 void Start::createUniformBuffers()
 {
     VkDeviceSize bufferSize = sizeof(UniformBufferObject);
@@ -551,6 +798,8 @@ void Start::initWindow() {
     }
     glfwSetWindowUserPointer(window,this);
     glfwSetFramebufferSizeCallback(window,framebufferResizeCallback);
+    glfwSetCursorPosCallback(window, mouseCallback);
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 }
 
 
@@ -592,6 +841,8 @@ void Start::initVulkan() {
     std::cout << std::endl << "createVertexBuffer" << std::endl;
     createIndexBuffer();
     std::cout << std::endl << "createIndexBuffer" << std::endl;
+    createModelBuffers();
+    std::cout << std::endl << "createModelBuffers" << std::endl;
     createUniformBuffers();
     std::cout << std::endl << "createUniformBuffers" << std::endl;
     createDescriptorPool();
@@ -610,10 +861,17 @@ void Start::mainLoop() {
     uint32_t curent_frame =0;
     const int targetFPS = 60;
     const auto frameDuration = std::chrono::milliseconds(1000 / targetFPS);
+    float lastFrameTime = static_cast<float>(glfwGetTime());
     while (!glfwWindowShouldClose(window)) {
         auto frameStart = std::chrono::high_resolution_clock::now();
+
+        float currentFrameTime = static_cast<float>(glfwGetTime());
+        float deltaTime = currentFrameTime - lastFrameTime;
+        lastFrameTime = currentFrameTime;
+        if (deltaTime > 0.1f) deltaTime = 0.1f;
         
         glfwPollEvents();
+        processInput(deltaTime);
 
         int width = 0, height = 0;
         glfwGetFramebufferSize(window, &width, &height);
@@ -637,6 +895,78 @@ void Start::mainLoop() {
         }
     }
     vkDeviceWaitIdle(device);
+}
+
+void Start::updateCameraVectors()
+{
+    float yaw = glm::radians(cameraYaw);
+    float pitch = glm::radians(cameraPitch);
+    cameraFront = glm::normalize(glm::vec3(
+        std::cos(pitch) * std::cos(yaw),
+        std::cos(pitch) * std::sin(yaw),
+        std::sin(pitch)));
+}
+
+void Start::processInput(float deltaTime)
+{
+    if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
+        glfwSetWindowShouldClose(window, GLFW_TRUE);
+    }
+
+    const float speed = 3.0f * deltaTime;
+
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) {
+        cameraPos += cameraFront * speed;
+    }
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS) {
+        cameraPos -= cameraFront * speed;
+    }
+
+    glm::vec3 flatFront(cameraFront.x, cameraFront.y, 0.0f);
+    if (glm::length(flatFront) > 0.0001f) {
+        flatFront = glm::normalize(flatFront);
+    } else {
+        flatFront = glm::vec3(0.0f, 1.0f, 0.0f);
+    }
+    glm::vec3 right = glm::normalize(glm::cross(flatFront, glm::vec3(0.0f, 0.0f, 1.0f)));
+
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) {
+        cameraPos += right * speed;
+    }
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) {
+        cameraPos -= right * speed;
+    }
+    if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS) {
+        cameraPos.z += speed;
+    }
+    if (glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS) {
+        cameraPos.z -= speed;
+    }
+}
+
+void Start::mouseCallback(GLFWwindow* window, double xpos, double ypos)
+{
+    Start* app = static_cast<Start*>(glfwGetWindowUserPointer(window));
+    if (!app) {
+        return;
+    }
+
+    if (app->firstMouse) {
+        app->lastMouseX = xpos;
+        app->lastMouseY = ypos;
+        app->firstMouse = false;
+    }
+
+    float xoffset = static_cast<float>(xpos - app->lastMouseX);
+    float yoffset = static_cast<float>(app->lastMouseY - ypos); // screen Y goes down
+    app->lastMouseX = xpos;
+    app->lastMouseY = ypos;
+
+    const float sensitivity = 0.1f;
+    app->cameraYaw += xoffset * sensitivity;
+    app->cameraPitch += yoffset * sensitivity;
+    app->cameraPitch = glm::clamp(app->cameraPitch, -89.0f, 89.0f);
+    app->updateCameraVectors();
 }
 
 void Start::draws_screeen(uint32_t curent_frame)
@@ -792,6 +1122,18 @@ void Start::cleanup() {
         vmaDestroyBuffer(allocator, vertexBuffer, vertexBufferAllocation);
         vertexBuffer = VK_NULL_HANDLE;
         vertexBufferAllocation = VK_NULL_HANDLE;
+    }
+
+    if(modelIndexBuffer != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator, modelIndexBuffer, modelIndexBufferAllocation);
+        modelIndexBuffer = VK_NULL_HANDLE;
+        modelIndexBufferAllocation = VK_NULL_HANDLE;
+    }
+
+    if(modelVertexBuffer != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator, modelVertexBuffer, modelVertexBufferAllocation);
+        modelVertexBuffer = VK_NULL_HANDLE;
+        modelVertexBufferAllocation = VK_NULL_HANDLE;
     }
 
     
@@ -1374,9 +1716,9 @@ void Start::createGraphicsPipeline()
     depthStencil.stencilTestEnable = VK_FALSE;
 
     VkPushConstantRange pushConstantRange{};
-    pushConstantRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    pushConstantRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     pushConstantRange.offset = 0;
-    pushConstantRange.size = sizeof(glm::mat4);
+    pushConstantRange.size = sizeof(PushConstants);
 
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
     pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -1615,19 +1957,22 @@ void Start::updateUniformBuffer(uint32_t curent_frame)
     float time = std::chrono::duration<float, std::chrono::seconds::period>(currentTime - startTime).count();
 
     UniformBufferObject ubo{};
-    ubo.view = glm::lookAt(glm::vec3(2.0f, 2.0f, 2.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    ubo.proj = glm::perspective(glm::radians(45.0f), swapChainExtent.width / (float) swapChainExtent.height, 0.1f, 10.0f);
+    ubo.view = glm::lookAt(cameraPos, cameraPos + cameraFront, glm::vec3(0.0f, 0.0f, 1.0f));
+    ubo.proj = glm::perspective(glm::radians(45.0f), swapChainExtent.width / (float) swapChainExtent.height, 0.1f, 100.0f);
     ubo.proj[1][1] *= -1;
 
     modelMatrices[0] =
-        glm::translate(glm::mat4(1.0f), glm::vec3(-0.9f, 0.0f, 0.0f)) *
+        glm::translate(glm::mat4(1.0f), glm::vec3(-1.5f, 0.0f, 0.0f)) *
         glm::rotate(glm::mat4(1.0f), time * glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
 
     modelMatrices[1] =
-        glm::translate(glm::mat4(1.0f), glm::vec3(0.9f, 0.0f, 0.0f)) *
+        glm::translate(glm::mat4(1.0f), glm::vec3(1.5f, 0.0f, 0.0f)) *
         glm::rotate(glm::mat4(1.0f), -time * glm::radians(60.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
         glm::rotate(glm::mat4(1.0f), time * glm::radians(30.0f), glm::vec3(0.0f, 0.0f, 1.0f)) *
         glm::scale(glm::mat4(1.0f), glm::vec3(0.7f));
+
+    // OBJ model is Y-up, our scene is Z-up
+    objectModelMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
 
     memcpy(uniformBuffersMapped[curent_frame], &ubo, sizeof(ubo));
 

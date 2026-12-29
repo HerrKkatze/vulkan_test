@@ -5,3 +5,6 @@
 
 # VS Code / CMake Tools
 /.cache/
+
+# Local 3D models (large asset files)
+/model/

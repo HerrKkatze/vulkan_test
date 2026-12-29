@@ -29,6 +29,16 @@ cmake --build --preset linux-debug
 cd build && ./vulkan_test
 ```
 
+### Модель и управление
+
+`model/Handstand.obj` не хранится в git — положите его в папку `model/` перед сборкой (CMake скопирует модель в `build/model/`).
+
+- **W / S** (или ↑ / ↓) — вперёд / назад
+- **A / D** (или ← / →) — влево / вправо
+- **Space / E** — вверх, **Ctrl / Q** — вниз
+- **Мышь** — поворот камеры
+- **Esc** — выход
+
 ## 🎯 Mission Impossible
 - Make Vulkan less scary than my morning coffee
 - Trick an AI into understanding graphics pipelines

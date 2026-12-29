@@ -14,6 +14,23 @@
 
 #include "include/stb_image.h"
 
+struct Vertex {
+    glm::vec3 pos;
+    glm::vec3 color;
+    glm::vec3 normal;
+    glm::vec2 texCoord;
+
+    static VkVertexInputBindingDescription getBindingDescription();
+    static std::array<VkVertexInputAttributeDescription, 4> getAttributeDescriptions();
+};
+
+struct MeshData {
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+};
+
+MeshData loadOBJ(const std::string& path, float targetSize = 2.0f);
+
 
 class Start {
     public:
@@ -86,15 +103,36 @@ class Start {
         VmaAllocation depthImageMemory = VK_NULL_HANDLE;
         VkImageView depthImageView = VK_NULL_HANDLE;
 
+        VkBuffer modelVertexBuffer = VK_NULL_HANDLE;
+        VmaAllocation modelVertexBufferAllocation = VK_NULL_HANDLE;
+        VkBuffer modelIndexBuffer = VK_NULL_HANDLE;
+        VmaAllocation modelIndexBufferAllocation = VK_NULL_HANDLE;
+        uint32_t modelIndexCount = 0;
+
         struct UniformBufferObject {
             glm::mat4 view;
             glm::mat4 proj;
+        };
+
+        struct PushConstants {
+            glm::mat4 model;
+            glm::vec4 params; // x = useTexture
         };
 
         std::array<glm::mat4, 2> modelMatrices{
             glm::mat4(1.0f),
             glm::mat4(1.0f)
         };
+        glm::mat4 objectModelMatrix{1.0f};
+
+        // Camera (world is Z-up)
+        glm::vec3 cameraPos{0.0f, -4.5f, 1.8f};
+        glm::vec3 cameraFront{0.0f, 0.9285f, -0.3714f};
+        float cameraYaw = 90.0f;
+        float cameraPitch = -21.8f;
+        double lastMouseX = 0.0;
+        double lastMouseY = 0.0;
+        bool firstMouse = true;
 
 
          
@@ -142,6 +180,10 @@ class Start {
         void recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex , uint32_t currentFrame);
         void createBuffer (VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory);
         void createVertexBuffer();
+        void createModelBuffers();
+        void processInput(float deltaTime);
+        void updateCameraVectors();
+        static void mouseCallback(GLFWwindow* window, double xpos, double ypos);
         void copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size);
         void createIndexBuffer();
         void createUniformBuffers();
