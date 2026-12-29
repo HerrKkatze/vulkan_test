@@ -13,6 +13,7 @@
 #include <sstream>
 #include <unordered_map>
 #include <cmath>
+#include <cfloat>
 #include <cstdint>
 #include <chrono>
 #include <thread>
@@ -360,7 +361,15 @@ void Start::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageInd
     vkCmdBindVertexBuffers(commandBuffer, 0, 1, cubeVertexBuffers, offsets);
     vkCmdBindIndexBuffer(commandBuffer, indexBuffer, 0, VK_INDEX_TYPE_UINT16);
 
+    const float cubeRadius = glm::length(glm::vec3(0.5f, 0.5f, 0.5f));
     for (const glm::mat4& model : modelMatrices) {
+        glm::vec3 center = glm::vec3(model[3]);
+        float scale = std::max({glm::length(glm::vec3(model[0])),
+                                glm::length(glm::vec3(model[1])),
+                                glm::length(glm::vec3(model[2]))});
+        if (!isSphereVisible(center, cubeRadius * scale)) {
+            continue;
+        }
         pushConstants.model = model;
         pushConstants.params = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f); // useTexture = 1
         vkCmdPushConstants(commandBuffer, pipelineLayout,
@@ -372,6 +381,9 @@ void Start::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageInd
     // Loaded OBJ models (vertex colors + lighting, no texture)
     for (const Model& model : models) {
         if (model.indexCount == 0) {
+            continue;
+        }
+        if (!isSphereVisible(model.boundsCenter, model.boundsRadius)) {
             continue;
         }
 
@@ -675,6 +687,23 @@ void Start::createModelBuffers(const std::string& name, const glm::mat4& transfo
     Model gpuModel{};
     gpuModel.indexCount = static_cast<uint32_t>(model.indices.size());
     gpuModel.transform = transform;
+
+    // Local bounding sphere for frustum culling
+    glm::vec3 localMin(FLT_MAX), localMax(-FLT_MAX);
+    for (const Vertex& v : model.vertices) {
+        localMin = glm::min(localMin, v.pos);
+        localMax = glm::max(localMax, v.pos);
+    }
+    glm::vec3 localCenter = (localMin + localMax) * 0.5f;
+    float localRadius = 0.0f;
+    for (const Vertex& v : model.vertices) {
+        localRadius = std::max(localRadius, glm::length(v.pos - localCenter));
+    }
+    gpuModel.boundsCenter = glm::vec3(transform * glm::vec4(localCenter, 1.0f));
+    float maxScale = std::max({glm::length(glm::vec3(transform[0])),
+                               glm::length(glm::vec3(transform[1])),
+                               glm::length(glm::vec3(transform[2]))});
+    gpuModel.boundsRadius = localRadius * maxScale;
 
     VkDeviceSize vertexSize = sizeof(Vertex) * model.vertices.size();
     VkDeviceSize indexSize = sizeof(uint32_t) * model.indices.size();
@@ -1380,7 +1409,7 @@ void Start::pickPhysicalDevice()
 	std::vector<VkPhysicalDevice> devices(deviceCount);
 	vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data());
 
-	physicadevise = devices.data()[0];
+	physicadevise = devices.data()[1];
 
 
 
@@ -1994,6 +2023,8 @@ void Start::updateUniformBuffer(uint32_t curent_frame)
     ubo.proj = glm::perspective(glm::radians(45.0f), swapChainExtent.width / (float) swapChainExtent.height, 0.1f, 100.0f);
     ubo.proj[1][1] *= -1;
 
+    updateFrustumPlanes(ubo.view, ubo.proj);
+
     modelMatrices[0] =
         glm::translate(glm::mat4(1.0f), glm::vec3(-0.45f, 4.0f, 0.0f)) *
         glm::rotate(glm::mat4(1.0f), time * glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -2007,6 +2038,38 @@ void Start::updateUniformBuffer(uint32_t curent_frame)
     memcpy(uniformBuffersMapped[curent_frame], &ubo, sizeof(ubo));
 
     vmaFlushAllocation(allocator, uniformBuffersMemory[curent_frame], 0, sizeof(ubo));
+}
+
+void Start::updateFrustumPlanes(const glm::mat4& view, const glm::mat4& proj)
+{
+    glm::mat4 vp = proj * view;
+    auto row = [&vp](int i) {
+        return glm::vec4(vp[0][i], vp[1][i], vp[2][i], vp[3][i]);
+    };
+    // Vulkan clip space: -w <= x,y <= w, 0 <= z <= w
+    glm::vec4 planes[6] = {
+        row(3) + row(0), // left
+        row(3) - row(0), // right
+        row(3) + row(1), // bottom
+        row(3) - row(1), // top
+        row(2),          // near
+        row(3) - row(2)  // far
+    };
+    for (int i = 0; i < 6; ++i) {
+        glm::vec3 n(planes[i]);
+        float len = glm::length(n);
+        frustumPlanes[i] = glm::vec4(n / len, planes[i].w / len);
+    }
+}
+
+bool Start::isSphereVisible(const glm::vec3& center, float radius) const
+{
+    for (const glm::vec4& plane : frustumPlanes) {
+        if (glm::dot(glm::vec3(plane), center) + plane.w < -radius) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void Start::createDescriptorPool()

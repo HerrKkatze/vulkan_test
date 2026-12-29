@@ -110,6 +110,8 @@ class Start {
             VmaAllocation indexAllocation = VK_NULL_HANDLE;
             uint32_t indexCount = 0;
             glm::mat4 transform{1.0f};
+            glm::vec3 boundsCenter{0.0f};
+            float boundsRadius = 0.0f;
         };
         std::vector<Model> models;
 
@@ -127,6 +129,8 @@ class Start {
             glm::mat4(1.0f),
             glm::mat4(1.0f)
         };
+
+        std::array<glm::vec4, 6> frustumPlanes{};
 
         // Camera (world is Z-up)
         glm::vec3 cameraPos{0.0f, -4.5f, 1.8f};
@@ -169,6 +173,8 @@ class Start {
         void createGraphicsPipeline();
         void createFramebuffers();
         void updateUniformBuffer(uint32_t curent_frame);
+        void updateFrustumPlanes(const glm::mat4& view, const glm::mat4& proj);
+        bool isSphereVisible(const glm::vec3& center, float radius) const;
         void createDescriptorPool();
         void createDescriptorSets();
         void recreasteSwapChain();
