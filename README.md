@@ -7,6 +7,28 @@ This is the story of:
 2. 📚 **The Docs** - 800 pages of "just initialize the VkInstance"
 3. 🤖 **An AI** - Confidently suggesting `vkDoTheThing(buffer, magic)`
 
+## 🔨 Сборка через CMake
+
+Нужны: CMake 3.20+, MinGW-w64 (`g++` и `mingw32-make` в `PATH`) и Vulkan SDK с переменной окружения `VULKAN_SDK`.
+
+Windows (MinGW):
+```powershell
+cmake --preset mingw-debug
+cmake --build --preset mingw-debug
+cd build
+.\vulkan_test.exe
+```
+
+Для Release-сборки используйте пресет `mingw-release`.
+CMake сам компилирует шейдеры через `glslc`, если тот найден, и копирует `Shaders/` и `textures/` рядом с исполняемым файлом.
+
+Linux:
+```bash
+cmake --preset linux-debug
+cmake --build --preset linux-debug
+cd build && ./vulkan_test
+```
+
 ## 🎯 Mission Impossible
 - Make Vulkan less scary than my morning coffee
 - Trick an AI into understanding graphics pipelines
