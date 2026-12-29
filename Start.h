@@ -4,6 +4,7 @@
 
 
 #include <vector>
+#include <array>
 #include <vulkan/vulkan.h>
 #include <GLFW/glfw3.h>
 #include <string>
@@ -86,9 +87,13 @@ class Start {
         VkImageView depthImageView = VK_NULL_HANDLE;
 
         struct UniformBufferObject {
-            glm::mat4 model;
             glm::mat4 view;
             glm::mat4 proj;
+        };
+
+        std::array<glm::mat4, 2> modelMatrices{
+            glm::mat4(1.0f),
+            glm::mat4(1.0f)
         };
 
 
